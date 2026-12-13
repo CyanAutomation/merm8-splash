@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "merm8:simulator": "node scripts/merm8-simulator.mjs",
-    "build": "next build",
+    "build": "next build && npm run typecheck:native",
     "build:vercel": "npm run lint && NODE_ENV=test npm test && npm run build",
     "lint": "eslint --flag unstable_native_nodejs_ts_config app/ lib/ tests/ --max-warnings=0",
     "test": "vitest --run",
@@ -16,7 +16,8 @@
     "test:coverage": "vitest --run --coverage",
     "test:watch": "vitest",
     "check:readme": "node scripts/check-readme.mjs",
-    "check:readme:links": "node scripts/check-readme.mjs --external"
+    "check:readme:links": "node scripts/check-readme.mjs --external",
+    "typecheck:native": "node ./node_modules/typescript-native/bin/tsc --noEmit"
   },
   "dependencies": {
     "@a2ui/web_core": "0.17.0",
@@ -38,7 +39,8 @@
     "eslint": "^10",
     "globals": "^17.15.0",
     "jsdom": "^31.0.1",
-    "typescript": "^5",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript-native": "npm:typescript@7.0.2",
     "vitest": "^5.1.1"
   },
   "overrides": {
