@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, type ReactNode } from 'react'
+import { act, createElement, type ReactNode, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -21,6 +21,23 @@ function createPointerEvent(type: string, values: Record<string, unknown>) {
     Object.defineProperty(event, key, { value })
   }
   return event
+}
+
+function ControlledSplitter({ onValueChange }: { onValueChange: (value: number) => void }) {
+  const [value, setValue] = useState(40)
+  return createElement(ResizableSplitter, {
+    orientation: 'vertical',
+    primaryPanePosition: 'before',
+    primaryPaneId: 'editor-pane',
+    primaryPaneLabel: 'Editor pane',
+    value,
+    minValue: 25,
+    maxValue: 75,
+    onValueChange: (nextValue) => {
+      onValueChange(nextValue)
+      setValue(nextValue)
+    },
+  })
 }
 
 beforeEach(() => {
@@ -58,16 +75,7 @@ it('exposes a labelled, focusable separator with its primary pane value', () => 
 
 it('adjusts with axis-matched arrow keys, supports larger Shift steps, and exposes Home/End bounds', () => {
   const onValueChange = vi.fn()
-  mount(createElement(ResizableSplitter, {
-    orientation: 'vertical',
-    primaryPanePosition: 'before',
-    primaryPaneId: 'editor-pane',
-    primaryPaneLabel: 'Editor pane',
-    value: 40,
-    minValue: 25,
-    maxValue: 75,
-    onValueChange,
-  }))
+  mount(createElement(ControlledSplitter, { onValueChange }))
   const splitter = container.querySelector('[role="separator"]') as HTMLDivElement
 
   act(() => splitter.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })))
