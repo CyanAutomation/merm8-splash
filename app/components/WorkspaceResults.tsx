@@ -100,7 +100,7 @@ export default function WorkspaceResults({ analysis, exportOptions, metrics, act
   return (
     <div className="workspace-results-content">
       <div className="workspace-results-toolbar">
-        <h2 className="panel-heading" style={{ marginBottom: 0 }}>
+        <h2 id="workspace-results-heading" className="panel-heading" style={{ marginBottom: 0 }}>
           Results{' '}
           {analysis.violations.length > 0 && (
             <StatusBadge className="results-count" tone={hasErrors ? 'error' : 'warning'}>

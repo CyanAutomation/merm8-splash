@@ -140,7 +140,7 @@ const DiagramEditor = forwardRef<DiagramEditorRef, DiagramEditorProps>(
     return (
       <div className="panel diagram-editor-panel">
         <div className="diagram-editor-toolbar">
-          <h2 className="panel-heading">Diagram editor</h2>
+          <h2 id="workspace-editor-heading" className="panel-heading">Diagram editor</h2>
           <ToolbarGroup label="Diagram editor actions" className="diagram-editor-actions">
             <Button onClick={handleExampleClick}>Load example</Button>
             <details className="editor-actions-disclosure">

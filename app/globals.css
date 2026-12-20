@@ -1147,6 +1147,67 @@ a {
   border-inline-start: 1px solid var(--color-border);
 }
 
+.ui-splitter {
+  position: relative;
+  z-index: 1;
+  background-color: var(--color-border);
+  transition: background-color 0.2s ease;
+  user-select: none;
+}
+
+.ui-splitter[data-orientation='vertical'] {
+  cursor: col-resize;
+  touch-action: pan-y;
+}
+
+.ui-splitter[data-orientation='horizontal'] {
+  cursor: row-resize;
+  touch-action: pan-x;
+}
+
+.ui-splitter::before {
+  content: '';
+  position: absolute;
+}
+
+.ui-splitter[data-orientation='vertical']::before {
+  inset-block: 0;
+  inset-inline: -10px;
+}
+
+.ui-splitter[data-orientation='horizontal']::before {
+  inset-block: -10px;
+  inset-inline: 0;
+}
+
+.ui-splitter:hover,
+.ui-splitter:focus-visible {
+  background-color: var(--color-accent-primary);
+}
+
+.ui-splitter:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  box-shadow: var(--focus-ring);
+}
+
+@media (pointer: coarse) {
+  .ui-splitter[data-orientation='vertical']::before {
+    inset-inline: -20px;
+  }
+
+  .ui-splitter[data-orientation='horizontal']::before {
+    inset-block: -20px;
+  }
+}
+
+@media (forced-colors: active) {
+  .ui-splitter:focus-visible {
+    outline-color: Highlight;
+    box-shadow: none;
+  }
+}
+
 .ui-icon {
   display: inline-block;
   width: 1em;
