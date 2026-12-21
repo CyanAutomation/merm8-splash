@@ -27,6 +27,10 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          if [[ -z "${PR_BASE_SHA:-}" ]]; then
+            echo "::error::PR_BASE_SHA is empty; cannot determine the pull request merge base."
+            exit 2
+          fi
           base="$(git merge-base HEAD "$PR_BASE_SHA")"
           status=0
           npm run fallow:audit -- --base "$base" || status=$?
