@@ -40,6 +40,7 @@ From `package.json`:
 - For UI changes, include before/after validation notes and add screenshots when tooling is available.
 
 ## Validation
+- For JavaScript or TypeScript changes, stage the intended diff and run `npm run fallow:audit -- --staged` using the lockfile-installed tool. Review new findings, fix or explain them, and report the verdict. If the audit cannot run, say so; do not suppress findings or substitute a global install. Keep running the normal tests and lint.
 - For `lib/api.ts` request-shaping logic changes, update or add tests in `tests/analyze-request.test.ts` (or an adjacent request-analysis test file).
 - For UI-only changes, run `npm run lint` and perform manual interaction checks in dev mode.
 - Keep change summaries concise and explicitly list what was validated and what was not run.

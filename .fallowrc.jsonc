@@ -1,4 +1,5 @@
 {
+  "entry": ["scripts/merm8-simulator.mjs", "scripts/*.test.mjs"],
   "boundaries": {
     "zones": [
       { "name": "app", "patterns": ["app/**"] },
