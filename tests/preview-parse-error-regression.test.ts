@@ -48,7 +48,7 @@ beforeEach(() => {
     }
 
     const renderId = `${options.stableId}-${options.nextRenderNumber()}`
-    return { svg: `<svg id="${renderId}"></svg>`, renderId }
+    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" id="${renderId}"></svg>`, renderId }
   })
   parseErrorReported = new Promise((resolve) => { resolveParseErrorReported = resolve })
   parseSuccessReported = new Promise((resolve) => { resolveParseSuccessReported = resolve })
