@@ -231,18 +231,25 @@ it('builds and smoke-tests the full Splash container before publishing a version
   expect(splashContainerWorkflow).toContain('workflow_dispatch:')
 
   const verifyJob = workflowJobBlock(splashContainerWorkflow, 'verify')
+  expect(verifyJob).toContain('group: ${{ github.workflow }}-verify-${{ github.ref }}')
+  expect(verifyJob).toContain('cancel-in-progress: true')
   expect(verifyJob).toContain('docker build --pull --tag merm8-splash:ci .')
   expect(verifyJob).toContain('bash scripts/smoke-container.sh merm8-splash:ci')
 
   const publishJob = workflowJobBlock(splashContainerWorkflow, 'publish')
   expect(publishJob).toContain("github.event_name == 'workflow_dispatch'")
   expect(publishJob).toContain("github.ref == 'refs/heads/main'")
+  expect(publishJob).toContain('group: ${{ github.workflow }}-publish-${{ github.ref }}')
+  expect(publishJob).toContain('cancel-in-progress: false')
   expect(publishJob).toContain('packages: write')
   expect(publishJob).toContain('bash scripts/smoke-container.sh')
   expect(publishJob.indexOf('Verify container routes')).toBeLessThan(
     publishJob.indexOf('Publish verified image'),
   )
   expect(containerSmokeScript).toContain('port=18080')
+  expect(containerSmokeScript.indexOf("trap 'docker rm --force")).toBeLessThan(
+    containerSmokeScript.indexOf('docker run --detach'),
+  )
   expect(containerSmokeScript).toContain(
     'for route in /diagram-preview-isolation /diagram-preview-isolation/; do',
   )

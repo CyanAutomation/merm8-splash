@@ -5,8 +5,9 @@ image=${1:?Usage: smoke-container.sh IMAGE}
 container_name="merm8-splash-smoke-${GITHUB_RUN_ID:-local}-$$"
 port=18080
 
-docker run --detach --name "$container_name" --publish "127.0.0.1:${port}:80" "$image" >/dev/null
 trap 'docker rm --force "$container_name" >/dev/null 2>&1 || true' EXIT
+trap 'docker rm --force "$container_name" >/dev/null 2>&1 || true' EXIT
+docker run --detach --name "$container_name" --publish "127.0.0.1:${port}:80" "$image" >/dev/null
 
 for attempt in {1..30}; do
   if curl --silent --show-error --fail "http://127.0.0.1:${port}/" >/dev/null; then
