@@ -12,6 +12,7 @@ COPY . .
 RUN npm run build
 
 FROM nginx:alpine
+LABEL org.opencontainers.image.source="https://github.com/CyanAutomation/merm8-splash"
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 COPY --from=builder /app/out /usr/share/nginx/html
 COPY --chmod=644 nginx.conf /etc/nginx/conf.d/default.conf

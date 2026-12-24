@@ -11,6 +11,7 @@ const docsWorkflow = readFileSync(join(workflowDirectory, 'kaseki-docs.yaml'), '
 const kasekiWorkflow = readFileSync(join(workflowDirectory, 'kaseki-run.yml'), 'utf8')
 const ciWorkflow = readFileSync(join(workflowDirectory, 'ci.yml'), 'utf8')
 const splashContainerWorkflow = readFileSync(join(workflowDirectory, 'splash-container.yml'), 'utf8')
+const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8')
 const containerSmokeScript = readFileSync(join(repoRoot, 'scripts', 'smoke-container.sh'), 'utf8')
 const readmeLinksWorkflow = readFileSync(join(workflowDirectory, 'readme-links.yml'), 'utf8')
 const updaterWorkflow = readFileSync(join(workflowDirectory, 'update-workflow-tools.yml'), 'utf8')
@@ -242,6 +243,9 @@ it('builds and smoke-tests the full Splash container before publishing a version
   expect(publishJob).toContain('group: ${{ github.workflow }}-publish-${{ github.ref }}')
   expect(publishJob).toContain('cancel-in-progress: false')
   expect(publishJob).toContain('packages: write')
+  expect(dockerfile).toContain(
+    'LABEL org.opencontainers.image.source="https://github.com/CyanAutomation/merm8-splash"',
+  )
   expect(publishJob).toContain('bash scripts/smoke-container.sh')
   expect(publishJob.indexOf('Verify container routes')).toBeLessThan(
     publishJob.indexOf('Publish verified image'),
