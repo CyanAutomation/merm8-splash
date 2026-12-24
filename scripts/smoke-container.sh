@@ -19,9 +19,9 @@ for attempt in {1..30}; do
   sleep 1
 done
 
-for route in /diagram-preview-isolation/ /diagram-preview-isolation; do
+for route in /diagram-preview-isolation /diagram-preview-isolation/; do
   response_file=$(mktemp)
-  if ! curl --silent --show-error --fail --location "http://127.0.0.1:${port}${route}" --output "$response_file"; then
+  if ! curl --silent --show-error --fail "http://127.0.0.1:${port}${route}" --output "$response_file"; then
     rm -f "$response_file"
     docker logs "$container_name" >&2 || true
     echo "Container did not serve ${route}." >&2

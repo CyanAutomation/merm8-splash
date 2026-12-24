@@ -244,8 +244,9 @@ it('builds and smoke-tests the full Splash container before publishing a version
   )
   expect(containerSmokeScript).toContain('port=18080')
   expect(containerSmokeScript).toContain(
-    'for route in /diagram-preview-isolation/ /diagram-preview-isolation; do',
+    'for route in /diagram-preview-isolation /diagram-preview-isolation/; do',
   )
+  expect(containerSmokeScript).not.toContain('--location')
 })
 
 it('escapes pipe characters in task descriptions in the Markdown summary table', () => {
