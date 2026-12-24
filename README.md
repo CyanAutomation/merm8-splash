@@ -232,12 +232,14 @@ docker run -p 80:80 merm8-splash
 
 The Dockerfile uses a multi-stage build for minimal image size, with nginx serving the static Next.js output. Vercel, Netlify, and Nginx cache fingerprinted files under `/_next/static/` for one year with `immutable`, revalidate HTML so clients pick up new deployments, and cache the favicon for five minutes. Nginx gives other files a short, revalidating cache policy by default.
 
-**Production deployment:**
+**Published container:**
 
 ```bash
-docker build -t myregistry/merm8-splash:1.0.0 .
-docker push myregistry/merm8-splash:1.0.0
+docker pull ghcr.io/cyanautomation/merm8-splash:0.1.0
+docker run -p 80:80 ghcr.io/cyanautomation/merm8-splash:0.1.0
 ```
+
+The GitHub Actions **Splash container** workflow builds and smoke-tests the complete image on pull requests and pushes to `main`. After merge, run it manually with the release version to publish that tag and `latest` to GitHub Container Registry.
 
 ### Netlify
 

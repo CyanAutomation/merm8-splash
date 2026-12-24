@@ -59,6 +59,16 @@ it('requires HTML and SPA fallback responses to be revalidated', () => {
     .toContain('try_files $uri $uri/ /index.html;')
 })
 
+it('serves the static isolation preview from its exported HTML file', () => {
+  const routeLocation = extractBlock(nginxConfig, 'location = /diagram-preview-isolation/')
+  const redirectLocation = extractBlock(nginxConfig, 'location = /diagram-preview-isolation {')
+
+  expect(routeLocation.split(/\r?\n/).map((line) => line.trim()))
+    .toContain('try_files /diagram-preview-isolation.html =404;')
+  expect(redirectLocation.split(/\r?\n/).map((line) => line.trim()))
+    .toContain('return 301 /diagram-preview-isolation/;')
+})
+
 it('denies framing and omits the obsolete XSS protection header', () => {
   expect(nginxConfig).toMatch(/add_header X-Frame-Options "DENY" always;/)
   expect(nginxConfig).not.toMatch(/X-XSS-Protection/i)

@@ -1,0 +1,74 @@
+name: Splash container
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version tag to publish, such as 0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build and smoke-test container
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build complete container image
+        run: docker build --pull --tag merm8-splash:ci .
+      - name: Verify container routes
+        run: bash scripts/smoke-container.sh merm8-splash:ci
+
+  publish:
+    name: Build, verify, and publish release image
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate release version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Version must use numeric major.minor.patch format.' >&2
+            exit 1
+          fi
+      - name: Build complete container image
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$RELEASE_VERSION"
+          docker build --pull --tag "$image" --tag "ghcr.io/${GITHUB_REPOSITORY,,}:latest" .
+      - name: Verify container routes
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: bash scripts/smoke-container.sh "ghcr.io/${GITHUB_REPOSITORY,,}:$RELEASE_VERSION"
+      - name: Publish verified image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$image:$RELEASE_VERSION"
+          docker push "$image:latest"
