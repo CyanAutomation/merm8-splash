@@ -54,7 +54,7 @@ afterEach(() => {
 
 it('fits an SVG using its viewBox dimensions', () => {
   mountHarness()
-  const container = commitSvg('<svg viewBox="0 0 100 50"></svg>')
+  const container = commitSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"></svg>')
 
   currentDom?.fitDiagramToContainer()
 
@@ -68,7 +68,7 @@ it('fits an SVG using its viewBox dimensions', () => {
 
 it('falls back to SVG bounds when the viewBox does not provide dimensions', () => {
   mountHarness()
-  const container = commitSvg('<svg viewBox="invalid"></svg>')
+  const container = commitSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="invalid"></svg>')
   const svg = container.querySelector('svg') as SVGSVGElement
   Object.defineProperty(svg, 'getBBox', { value: () => ({ width: 100, height: 50 }) })
 
@@ -80,7 +80,7 @@ it('falls back to SVG bounds when the viewBox does not provide dimensions', () =
 
 it('does not fit an SVG when the preview container has no measurable dimensions', () => {
   mountHarness()
-  const container = commitSvg('<svg viewBox="0 0 100 50"></svg>')
+  const container = commitSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"></svg>')
   setContainerSize(container, 0, 82)
 
   currentDom?.fitDiagramToContainer()
@@ -90,7 +90,7 @@ it('does not fit an SVG when the preview container has no measurable dimensions'
 
 it('can fit an SVG after a measurement error', () => {
   mountHarness()
-  const container = commitSvg('<svg viewBox="0 0 100 50"></svg>')
+  const container = commitSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"></svg>')
   const svg = container.querySelector('svg') as SVGSVGElement
 
   const getAttribute = vi.spyOn(svg, 'getAttribute').mockImplementationOnce(() => {
@@ -115,8 +115,8 @@ it('removes only fallback nodes owned by this preview', () => {
     <div id="dcurrent" data-preview-id="preview-one"></div>
     <div id="dprevious" data-preview-id="preview-one"></div>
     <div id="dforeign" data-preview-id="preview-two"></div>
-    <svg id="owned-error" aria-roledescription="error" data-preview-id="preview-one"></svg>
-    <svg id="foreign-error" aria-roledescription="error" data-preview-id="preview-two"></svg>
+    <svg xmlns="http://www.w3.org/2000/svg" id="owned-error" aria-roledescription="error" data-preview-id="preview-one"></svg>
+    <svg xmlns="http://www.w3.org/2000/svg" id="foreign-error" aria-roledescription="error" data-preview-id="preview-two"></svg>
   `
   currentDom!.containerRef.current = container
   currentDom!.lastRenderIdRef.current = 'previous'

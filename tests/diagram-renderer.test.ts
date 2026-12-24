@@ -3,22 +3,20 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const rendererMocks = vi.hoisted(() => ({
   beautifulRender: vi.fn(),
-  mermaidInitialize: vi.fn(),
   mermaidRender: vi.fn(),
 }))
 
 vi.mock('beautiful-mermaid', () => ({ renderMermaidSVG: rendererMocks.beautifulRender }))
 vi.mock('mermaid', () => ({
   default: {
-    initialize: rendererMocks.mermaidInitialize,
     render: rendererMocks.mermaidRender,
   },
 }))
 
 import { renderDiagramSvg } from '../app/components/diagramRenderer'
 
-const beautifulSvg = '<svg><g>beautiful</g></svg>'
-const mermaidSvg = '<svg><g>standard</g></svg>'
+const beautifulSvg = '<svg xmlns="http://www.w3.org/2000/svg"><g>beautiful</g></svg>'
+const mermaidSvg = '<svg xmlns="http://www.w3.org/2000/svg"><g>standard</g></svg>'
 
 function renderOptions(overrides: Partial<Parameters<typeof renderDiagramSvg>[0]> = {}) {
   return {
@@ -36,7 +34,6 @@ function renderOptions(overrides: Partial<Parameters<typeof renderDiagramSvg>[0]
 
 beforeEach(() => {
   rendererMocks.beautifulRender.mockReset().mockReturnValue(beautifulSvg)
-  rendererMocks.mermaidInitialize.mockReset()
   rendererMocks.mermaidRender.mockReset().mockResolvedValue({ svg: mermaidSvg })
 })
 
@@ -54,7 +51,6 @@ it('uses the beautiful renderer for a supported diagram and selected color mode'
     accent: '#0a84ff',
     transparent: true,
   })
-  expect(rendererMocks.mermaidInitialize).not.toHaveBeenCalled()
 })
 
 it('falls back to standard Mermaid when the alternate renderer is disabled or unsupported', async () => {
@@ -91,4 +87,64 @@ it('raises standard Mermaid parse errors after cleaning its fallback output', as
 
   await expect(renderDiagramSvg(renderOptions({ useBeautifulRenderer: false })))
     .rejects.toThrow('Parse error in diagram')
+})
+
+it('passes isolated v13 theme, security, and resource config to every standard render', async () => {
+  const dark = renderOptions({ useBeautifulRenderer: false, colorMode: 'dark' })
+  const light = renderOptions({ useBeautifulRenderer: false, colorMode: 'light' })
+
+  await renderDiagramSvg(dark)
+  await renderDiagramSvg(light)
+
+  expect(rendererMocks.mermaidRender).toHaveBeenNthCalledWith(
+    1,
+    'mermaid-preview-1-1',
+    dark.code,
+    {
+      config: expect.objectContaining({
+        startOnLoad: false,
+        theme: 'classic-dark',
+        darkMode: true,
+        securityLevel: 'strict',
+        logLevel: 'error',
+        limits: { maxSourceLength: 50_000, maxEdges: 500 },
+      }),
+    },
+  )
+  expect(rendererMocks.mermaidRender).toHaveBeenNthCalledWith(
+    2,
+    'mermaid-preview-1-1',
+    light.code,
+    {
+      config: expect.objectContaining({
+        startOnLoad: false,
+        theme: 'classic',
+        darkMode: false,
+        securityLevel: 'strict',
+        logLevel: 'error',
+        limits: { maxSourceLength: 50_000, maxEdges: 500 },
+      }),
+    },
+  )
+  expect(rendererMocks.mermaidRender.mock.calls[0]?.[2]).not.toBe(
+    rendererMocks.mermaidRender.mock.calls[1]?.[2],
+  )
+})
+
+it('rejects malformed or unsafe SVG returned by the standard renderer', async () => {
+  rendererMocks.mermaidRender.mockResolvedValueOnce({
+    svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+  })
+
+  await expect(renderDiagramSvg(renderOptions({ useBeautifulRenderer: false })))
+    .rejects.toThrow(/unsafe SVG/i)
+})
+
+it('falls back to standard Mermaid when Beautiful Mermaid returns unsafe SVG', async () => {
+  rendererMocks.beautifulRender.mockReturnValueOnce(
+    '<svg xmlns="http://www.w3.org/2000/svg"><g onclick="alert(1)"></g></svg>',
+  )
+
+  await expect(renderDiagramSvg(renderOptions())).resolves.toMatchObject({ svg: mermaidSvg })
+  expect(rendererMocks.mermaidRender).toHaveBeenCalledOnce()
 })

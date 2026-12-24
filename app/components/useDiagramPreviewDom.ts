@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react'
+import { createSafeMermaidSvgElement } from './diagramSvg'
 import { calculateDiagramFit } from './diagramPreviewUtils'
 
 export function useDiagramPreviewDom(previewId: string) {
@@ -106,7 +107,7 @@ export function useDiagramPreviewDom(previewId: string) {
     const container = containerRef.current
     if (!container) return
 
-    container.innerHTML = svg
+    container.replaceChildren(createSafeMermaidSvgElement(svg, container.ownerDocument))
     markOwnedRenderedNodes(renderId)
     container.querySelectorAll('svg[aria-roledescription="error"]').forEach((node) => node.remove())
     const renderedSvg = container.querySelector('svg')

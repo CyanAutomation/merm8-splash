@@ -1,6 +1,6 @@
 import { useEffect, type Dispatch, type SetStateAction } from 'react'
 import { extractErrorFirstLine } from './diagramPreviewUtils'
-import { renderDiagramSvg, type DiagramColorMode } from './diagramRenderer'
+import { renderDiagramSvg, type DiagramColorMode, type RenderedDiagram } from './diagramRenderer'
 import type { useDiagramPreviewDom } from './useDiagramPreviewDom'
 
 interface ParseState {
@@ -24,7 +24,7 @@ interface RenderOptions {
 }
 
 type RenderOutcome =
-  | { kind: 'success'; result: Awaited<ReturnType<typeof renderDiagramSvg>> }
+  | { kind: 'success'; result: RenderedDiagram }
   | { kind: 'error'; message: string }
 
 async function requestDiagramSvg(options: RenderOptions, container: HTMLDivElement): Promise<RenderOutcome> {
