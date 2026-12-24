@@ -10,6 +10,8 @@ const dryWorkflow = readFileSync(join(workflowDirectory, 'kaseki-dry.yaml'), 'ut
 const docsWorkflow = readFileSync(join(workflowDirectory, 'kaseki-docs.yaml'), 'utf8')
 const kasekiWorkflow = readFileSync(join(workflowDirectory, 'kaseki-run.yml'), 'utf8')
 const ciWorkflow = readFileSync(join(workflowDirectory, 'ci.yml'), 'utf8')
+const splashContainerWorkflow = readFileSync(join(workflowDirectory, 'splash-container.yml'), 'utf8')
+const containerSmokeScript = readFileSync(join(repoRoot, 'scripts', 'smoke-container.sh'), 'utf8')
 const readmeLinksWorkflow = readFileSync(join(workflowDirectory, 'readme-links.yml'), 'utf8')
 const updaterWorkflow = readFileSync(join(workflowDirectory, 'update-workflow-tools.yml'), 'utf8')
 
@@ -221,6 +223,37 @@ it('summarizes admission without claiming that the Soyuz run has completed', () 
   expect(summaryStep).toContain('Soyuz run')
   expect(summaryStep).toContain('Run status at submission')
   expect(summaryStep).toContain('does not confirm execution completion')
+})
+
+it('builds and smoke-tests the full Splash container before publishing a version', () => {
+  expect(splashContainerWorkflow).toContain('pull_request:')
+  expect(splashContainerWorkflow).toContain('branches: [main]')
+  expect(splashContainerWorkflow).toContain('workflow_dispatch:')
+
+  const verifyJob = workflowJobBlock(splashContainerWorkflow, 'verify')
+  expect(verifyJob).toContain('group: ${{ github.workflow }}-verify-${{ github.ref }}')
+  expect(verifyJob).toContain('cancel-in-progress: true')
+  expect(verifyJob).toContain('docker build --pull --tag merm8-splash:ci .')
+  expect(verifyJob).toContain('bash scripts/smoke-container.sh merm8-splash:ci')
+
+  const publishJob = workflowJobBlock(splashContainerWorkflow, 'publish')
+  expect(publishJob).toContain("github.event_name == 'workflow_dispatch'")
+  expect(publishJob).toContain("github.ref == 'refs/heads/main'")
+  expect(publishJob).toContain('group: ${{ github.workflow }}-publish-${{ github.ref }}')
+  expect(publishJob).toContain('cancel-in-progress: false')
+  expect(publishJob).toContain('packages: write')
+  expect(publishJob).toContain('bash scripts/smoke-container.sh')
+  expect(publishJob.indexOf('Verify container routes')).toBeLessThan(
+    publishJob.indexOf('Publish verified image'),
+  )
+  expect(containerSmokeScript).toContain('port=18080')
+  expect(containerSmokeScript.indexOf("trap 'docker rm --force")).toBeLessThan(
+    containerSmokeScript.indexOf('docker run --detach'),
+  )
+  expect(containerSmokeScript).toContain(
+    'for route in /diagram-preview-isolation /diagram-preview-isolation/; do',
+  )
+  expect(containerSmokeScript).not.toContain('--location')
 })
 
 it('escapes pipe characters in task descriptions in the Markdown summary table', () => {
