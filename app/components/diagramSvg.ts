@@ -51,7 +51,7 @@ function validateSvgElement(element: Element) {
 
 function parseMermaidSvg(markup: string): SVGSVGElement {
   if (!markup.trim()) throw invalidSvg()
-  if (/<!\s*(?:doctype|entity)\b/i.test(markup)) throw unsafeSvg()
+  if (/<!\s*(?:doctype|entity)\b|<\?[a-z]/i.test(markup)) throw unsafeSvg()
 
   const parsed = new DOMParser().parseFromString(markup, 'image/svg+xml')
   const root = parsed.documentElement

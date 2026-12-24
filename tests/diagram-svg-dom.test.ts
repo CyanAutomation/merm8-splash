@@ -23,6 +23,7 @@ it.each([
   ['script URLs', `<a href="javascript:alert(1)">link</a>`],
   ['external SVG references', `<image href="https://example.test/pixel.png" />`],
   ['external CSS references', `<path style="fill: url(https://example.test/pixel.svg#x)" />`],
+  ['XML processing instructions', `<?xml-stylesheet href="https://example.test/unsafe.xsl" type="text/xsl"?>`],
 ])('rejects %s before the SVG can enter the live document', (_label, content) => {
   expect(() => validateMermaidSvg(`<svg xmlns="${svgNamespace}">${content}</svg>`))
     .toThrow(/unsafe SVG/i)
