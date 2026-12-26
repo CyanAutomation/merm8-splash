@@ -355,7 +355,6 @@ it('automates analyzer version and checksum updates behind a validated pull requ
   expect(updaterWorkflow).toContain("cron: '0 7 1 * *'")
   expect(updaterWorkflow).toContain('workflow_dispatch:')
   expect(updaterWorkflow).toContain('node scripts/update-workflow-tool-pins.mjs')
-  expect(updaterWorkflow).toContain('peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1')
   expect(updaterWorkflow).toContain('contents: write')
   expect(updaterWorkflow).toContain('pull-requests: write')
 
@@ -369,6 +368,10 @@ it('automates analyzer version and checksum updates behind a validated pull requ
 
   const pullRequestJob = yamlBlock(updaterWorkflow, 'open-pull-request:')
   expect(pullRequestJob).toContain("if: needs.prepare.outputs.changed == 'true'")
+
+  const createPullRequestStep = workflowStepBlock(pullRequestJob, 'Create analyzer update pull request')
+  // The workflow is the source of truth for the immutable action revision.
+  expect(yamlScalar(createPullRequestStep, 'uses')).toMatch(/^peter-evans\/create-pull-request@[0-9a-f]{40}$/)
 })
 
 it('keeps analyzer versions and checksums together in CI download commands', () => {
