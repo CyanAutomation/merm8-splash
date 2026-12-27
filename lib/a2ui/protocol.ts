@@ -106,7 +106,9 @@ function inspectOptionalEnum(value: unknown, allowed: ReadonlySet<string>, messa
 }
 
 function inspectChildIds(value: unknown): string[] {
-  if (!Array.isArray(value) || value.length > MAX_COMPONENTS) reject('A2UI layout children are outside supported limits.')
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_COMPONENTS) {
+    reject('A2UI layout children are outside supported limits.')
+  }
   const childIds = value.map((child) => {
     if (!isComponentId(child)) reject('A2UI component reference is invalid.')
     return child

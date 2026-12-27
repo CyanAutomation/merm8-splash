@@ -90,6 +90,14 @@ it('accepts Row and rejects attributes outside the read-only renderer subset', (
   expect(validateA2uiMessages([malformedAttribute]).ok).toBe(false)
 })
 
+it('rejects empty static layout children', () => {
+  const emptyLayouts = ['Column', 'List', 'Row'].map((component) => message({
+    components: [{ id: 'root', component, children: [] }],
+  }))
+
+  expect(emptyLayouts.map((invalid) => validateA2uiMessages([invalid]).ok)).toEqual([false, false, false])
+})
+
 it('accepts the full detailed A2UI surface emitted by Merm8 v13', () => {
   const merm8Surface = message({
     components: [
@@ -176,10 +184,16 @@ it('rejects duplicate IDs, unsafe bindings, and oversized streams', () => {
       { id: 'root', component: 'Text', text: { '@path': '/secrets/token' } },
     ],
   })
-  const oversized = message({ dataModel: { summary: { title: 'x'.repeat(20_000) } } })
+  const oversized = message({
+    dataModel: {
+      presentation: { order: 'summary-first', density: 'concise' },
+      summary: { title: 'x'.repeat(40_000) },
+    },
+  })
 
   expect(validateA2uiMessages([duplicateIds]).ok).toBe(false)
   expect(validateA2uiMessages([unsafeBinding]).ok).toBe(false)
+  expect(new TextEncoder().encode(JSON.stringify([oversized])).byteLength).toBeGreaterThan(32_000)
   expect(validateA2uiMessages([oversized]).ok).toBe(false)
 })
 

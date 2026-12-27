@@ -5,7 +5,7 @@ Splash accepts the A2UI v1.0 `createSurface` wire shape produced by Merm8 and re
 ## Supported input
 
 - Exactly one v1.0 `createSurface` message, using the fixed `diagramReview` surface ID and official Basic Catalog ID. `sendDataModel` may be omitted or `false`.
-- `Card`, `Column`, `Divider`, `Icon`, `List`, `Row`, and `Text`, with only the fields Splash renders. Child references must form one rooted tree with unique IDs and references, no missing nodes, cycles, multiple parents, or unreachable components.
+- `Card`, `Column`, `Divider`, `Icon`, `List`, `Row`, and `Text`, with only the fields Splash renders. Static layout child arrays must be nonempty. Child references must form one rooted tree with unique IDs and references, no missing nodes, cycles, multiple parents, or unreachable components.
 - Text is a literal string or a single `@path` into `summary`, `semantic`, `issues`, or `presentation`. The renderer does not evaluate A2UI function calls, actions, dynamic list templates, HTML, or custom catalogs.
 - Presentation order is `summary-first`, `checks-first`, or `clarity-first`; density is `concise` or `detailed`. Missing A2UI remains valid for older Merm8 endpoints.
 
