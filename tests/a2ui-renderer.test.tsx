@@ -87,6 +87,8 @@ it('renders A2UI Card, Column, and Text through reusable project UI primitives',
   expect(document.querySelector('article.ui-card')).not.toBeNull()
   expect(document.querySelector('p.ui-text--body')?.textContent).toBe('Diagram review')
   expect(document.querySelector('p.ui-text--caption')?.textContent).toBe('Purpose: Process')
+  expect(markup).not.toContain('[object Object]')
+  expect(markup).not.toMatch(/\sstyle=/i)
 })
 
 it('renders model and diagram text as text instead of markup', () => {
