@@ -24,6 +24,7 @@ function isAudit(report, base, head) {
     report.version === expectedFallowVersion,
     ['pass', 'warn', 'fail'].includes(report.verdict),
     count(report.changed_files_count),
+    hasTypeAwareShape(report.type_aware),
     report.base_ref === base,
     matchesHead(report.head_sha, head),
     report.attribution?.gate === 'new-only',
@@ -38,29 +39,112 @@ const summaryKeys = [
 
 function hasSummaryShape(report) {
   if (!record(report.summary) || !summaryKeys.every(key => count(report.summary[key]))) return false;
+  if (typeof report.summary.dead_code_has_errors !== 'boolean' || !hasRuleCounts(report.summary.by_rule)) return false;
   if (report.workspace_diagnostics !== undefined
-    && (!Array.isArray(report.workspace_diagnostics) || !report.workspace_diagnostics.every(record))) return false;
+    && (!Array.isArray(report.workspace_diagnostics) || !report.workspace_diagnostics.every(isWorkspaceDiagnostic))) return false;
   if (report.skipped !== undefined && (!Array.isArray(report.skipped) || report.skipped.length > 0)) return false;
   return true;
 }
 
-function hasAnalysisSection(report, key) {
-  const section = report[key];
-  return record(section) && section.schema_version === 1 && Array.isArray(section.findings);
+function hasRuleCounts(value) {
+  return record(value) && Object.values(value).every(count);
+}
+
+function hasRuleSummary(value) {
+  return record(value) && count(value.total_findings) && hasRuleCounts(value.by_rule);
+}
+
+function hasCheckSummary(value) {
+  const keys = [
+    'total_findings', 'unused_files', 'unused_exports', 'unused_types', 'private_type_leaks',
+    'deprecated_exports_in_use', 'unused_dependencies', 'unused_enum_members', 'unused_class_members',
+    'unresolved_imports', 'unlisted_dependencies', 'duplicate_exports', 'type_only_dependencies',
+    'test_only_dependencies', 'dev_dependencies_in_production', 'stale_suppressions',
+    'unused_catalog_entries', 'empty_catalog_groups', 'unresolved_catalog_references',
+    'unused_dependency_overrides', 'misconfigured_dependency_overrides',
+  ];
+  return record(value) && keys.every(key => count(value[key])) && hasRuleCounts(value.by_rule);
+}
+
+function hasTypeAwareShape(value) {
+  return record(value) && typeof value.enabled === 'boolean'
+    && (value.version === null || typeof value.version === 'string');
+}
+
+function isWorkspaceDiagnostic(value) {
+  return record(value) && typeof value.kind === 'string' && value.kind.length > 0
+    && typeof value.path === 'string' && typeof value.message === 'string'
+    && (value.degrades_analysis === undefined || typeof value.degrades_analysis === 'boolean');
+}
+
+function hasDeadCodeSection(section) {
+  return record(section) && section.schema_version === 1 && section.version === expectedFallowVersion
+    && count(section.elapsed_ms) && count(section.total_findings)
+    && hasCheckSummary(section.summary) && section.summary.total_findings === section.total_findings
+    && Array.isArray(section.findings);
+}
+
+function hasDuplicationSection(section) {
+  const statsKeys = [
+    'total_files', 'files_with_clones', 'total_lines', 'duplicated_lines', 'total_tokens',
+    'duplicated_tokens', 'clone_groups', 'clone_families', 'clone_instances', 'duplication_percentage',
+  ];
+  return record(section) && section.schema_version === 1
+    && Array.isArray(section.near_clone_groups) && Array.isArray(section.clone_families)
+    && record(section.stats) && statsKeys.every(key => key === 'duplication_percentage'
+      ? Number.isFinite(section.stats[key]) && section.stats[key] >= 0
+      : count(section.stats[key]))
+    && Array.isArray(section.findings) && hasRuleSummary(section.summary);
+}
+
+function hasHealthSection(section) {
+  const countKeys = [
+    'files_analyzed', 'functions_analyzed', 'functions_above_threshold',
+    'severity_critical_count', 'severity_high_count', 'severity_moderate_count', 'total_findings',
+  ];
+  const thresholdKeys = ['max_cyclomatic_threshold', 'max_cognitive_threshold', 'max_crap_threshold', 'max_unit_size_threshold'];
+  return record(section) && section.schema_version === 1 && Array.isArray(section.findings)
+    && record(section.summary) && countKeys.every(key => count(section.summary[key]))
+    && thresholdKeys.every(key => Number.isFinite(section.summary[key]) && section.summary[key] >= 0)
+    && hasRuleCounts(section.summary.by_rule);
+}
+
+function hasArchitectureSection(section) {
+  const summaryKeys = [
+    'total_findings', 'circular_dependencies', 're_export_cycles', 'package_cycles',
+    'boundary_violations', 'boundary_coverage_violations', 'boundary_call_violations', 'policy_violations',
+  ];
+  return record(section) && section.schema_version === 1 && count(section.total_findings)
+    && Array.isArray(section.findings) && record(section.summary)
+    && summaryKeys.every(key => count(section.summary[key])) && hasRuleCounts(section.summary.by_rule)
+    && section.summary.total_findings === section.total_findings;
 }
 
 function hasReportShape(report) {
   if (!hasSummaryShape(report)) return false;
   if (report.changed_files_count === 0) {
-    return ['dead_code', 'duplication', 'health'].every(key => report[key] === undefined);
+    return ['dead_code', 'duplication', 'health', 'architecture'].every(key => report[key] === undefined);
   }
-  return ['dead_code', 'duplication', 'health'].every(key => hasAnalysisSection(report, key));
+  return hasDeadCodeSection(report.dead_code)
+    && hasDuplicationSection(report.duplication)
+    && hasHealthSection(report.health)
+    && hasArchitectureSection(report.architecture);
 }
 
 function hasValidAttribution(attribution) {
   if (!record(attribution)) return false;
-  return ['dead_code', 'complexity', 'duplication', 'styling', 'invalid_suppression_marker', 'invalid_threshold_override'].every(key =>
-    ['introduced', 'inherited'].every(suffix => count(attribution[key + '_' + suffix])));
+  const requiredCounts = [
+    'dead_code_introduced', 'dead_code_inherited', 'complexity_introduced', 'complexity_inherited',
+    'duplication_introduced', 'duplication_inherited', 'styling_introduced', 'styling_inherited',
+    'invalid_suppression_marker_introduced', 'invalid_suppression_marker_inherited',
+    'invalid_threshold_override_introduced', 'invalid_threshold_override_inherited',
+    'duplication_demoted', 'diff_risk_introduced',
+  ];
+  return requiredCounts.every(key => count(attribution[key]))
+    && (attribution.complexity_worsened === undefined || count(attribution.complexity_worsened))
+    && (attribution.worsened === undefined || ['warn', 'error', 'off'].includes(attribution.worsened))
+    && (attribution.worsened_diagnostic === undefined || attribution.worsened_diagnostic === null
+      || typeof attribution.worsened_diagnostic === 'string');
 }
 
 function isGateOutcome(outcome) {

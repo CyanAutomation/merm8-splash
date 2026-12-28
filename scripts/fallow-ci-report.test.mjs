@@ -15,24 +15,104 @@ const sample = verdict => ({
   version: '4.0.1', exit_code: verdict === 'fail' ? 1 : 0, verdict,
   changed_files_count: 2, base_ref: base, head_sha: head.slice(0, 7),
   summary: {
-    dead_code_findings: 0, complexity_findings: 0, duplication_clone_groups: 0,
+    dead_code_findings: 0, dead_code_has_errors: false,
+    complexity_findings: 0, duplication_clone_groups: 0,
     invalid_suppression_marker_findings: 0, invalid_threshold_override_findings: 0,
     total_findings: 0, by_rule: {},
   },
-  dead_code: { schema_version: 1, findings: [] },
-  duplication: { schema_version: 1, findings: [] },
-  health: { schema_version: 1, findings: [] },
+  dead_code: {
+    schema_version: 1, version: '4.0.1', elapsed_ms: 0, total_findings: 0,
+    summary: {
+      total_findings: 0, unused_files: 0, unused_exports: 0, unused_types: 0,
+      private_type_leaks: 0, deprecated_exports_in_use: 0, unused_dependencies: 0,
+      unused_enum_members: 0, unused_class_members: 0, unresolved_imports: 0,
+      unlisted_dependencies: 0, duplicate_exports: 0, type_only_dependencies: 0,
+      test_only_dependencies: 0, dev_dependencies_in_production: 0, stale_suppressions: 0,
+      unused_catalog_entries: 0, empty_catalog_groups: 0, unresolved_catalog_references: 0,
+      unused_dependency_overrides: 0, misconfigured_dependency_overrides: 0, by_rule: {},
+    },
+    findings: [],
+  },
+  duplication: {
+    schema_version: 1, near_clone_groups: [], clone_families: [],
+    stats: {
+      total_files: 0, files_with_clones: 0, total_lines: 0, duplicated_lines: 0,
+      total_tokens: 0, duplicated_tokens: 0, clone_groups: 0, clone_families: 0,
+      clone_instances: 0, duplication_percentage: 0,
+    },
+    findings: [], summary: { by_rule: {}, total_findings: 0 },
+  },
+  health: {
+    schema_version: 1,
+    summary: {
+      files_analyzed: 0, functions_analyzed: 0, functions_above_threshold: 0,
+      max_cyclomatic_threshold: 20, max_cognitive_threshold: 15, max_crap_threshold: 30,
+      max_unit_size_threshold: 60, severity_critical_count: 0, severity_high_count: 0,
+      severity_moderate_count: 0, total_findings: 0, by_rule: {},
+    },
+    findings: [],
+  },
+  architecture: {
+    schema_version: 1, total_findings: 0, findings: [],
+    summary: {
+      total_findings: 0, circular_dependencies: 0, re_export_cycles: 0, package_cycles: 0,
+      boundary_violations: 0, boundary_coverage_violations: 0, boundary_call_violations: 0,
+      policy_violations: 0, by_rule: {},
+    },
+  },
+  type_aware: { enabled: false, version: null },
   attribution: {
     gate: 'new-only',
     dead_code_introduced: 0, dead_code_inherited: 12,
     complexity_introduced: 0, complexity_inherited: 3,
     duplication_introduced: 0, duplication_inherited: 5,
     styling_introduced: 0, styling_inherited: 0,
+    duplication_demoted: 0,
     complexity_worsened: 1, diff_risk_introduced: 0,
     invalid_suppression_marker_introduced: 0, invalid_suppression_marker_inherited: 0,
     invalid_threshold_override_introduced: 0, invalid_threshold_override_inherited: 0,
   },
   gate_outcomes: { 'audit-verdict': { status: verdict, enforced: true } },
+});
+
+test('changed-file v4 reports require complete architecture and type-aware sections', () => {
+  for (const mutate of [
+    report => { delete report.architecture; },
+    report => { report.architecture = { schema_version: 1, total_findings: 0, findings: [], summary: {} }; },
+    report => { delete report.architecture.findings; },
+    report => { delete report.type_aware; },
+    report => { report.type_aware = { enabled: 'false', version: null }; },
+    report => { delete report.dead_code.summary; },
+    report => { delete report.duplication.stats; },
+    report => { delete report.health.summary; },
+    report => { delete report.dead_code.summary.unresolved_imports; },
+  ]) {
+    const report = sample('pass');
+    mutate(report);
+    assert.equal(classifyAudit(report, 0, base, head).exit, 2);
+  }
+  // No configured architecture rules is represented by a present, empty section.
+  assert.equal(classifyAudit(sample('pass'), 0, base, head).label, 'Clean');
+});
+
+test('zero-change v4 reports omit analysis sections while retaining type-aware metadata', () => {
+  const report = sample('pass');
+  report.changed_files_count = 0;
+  for (const section of ['dead_code', 'duplication', 'health', 'architecture']) delete report[section];
+  assert.equal(classifyAudit(report, 0, base, head).label, 'Clean');
+  delete report.type_aware;
+  assert.equal(classifyAudit(report, 0, base, head).exit, 2);
+});
+
+test('v4 attribution requires mandatory counters but accepts optional complexity_worsened', () => {
+  for (const key of ['duplication_demoted', 'diff_risk_introduced']) {
+    const report = sample('pass');
+    delete report.attribution[key];
+    assert.equal(classifyAudit(report, 0, base, head).exit, 2, key);
+  }
+  const optional = sample('pass');
+  delete optional.attribution.complexity_worsened;
+  assert.equal(classifyAudit(optional, 0, base, head).label, 'Clean');
 });
 
 test('clean, warnings and introduced findings are distinct advisory outcomes', () => {
@@ -99,10 +179,29 @@ test('known optional gate statuses permit explicitly unenforced or skipped outco
 
 test('degrading analysis diagnostics fail closed without blocking informational diagnostics', () => {
   const report = sample('pass');
-  report.workspace_diagnostics = [{ kind: 'boundaries-not-configured' }];
+  report.workspace_diagnostics = [{ kind: 'boundaries-not-configured', path: '.', message: 'No boundaries configured.' }];
   assert.equal(classifyAudit(report, 0, base, head).exit, 0);
-  report.workspace_diagnostics.push({ kind: 'source-parse-degraded', degrades_analysis: true });
+  report.workspace_diagnostics.push({
+    kind: 'source-parse-degraded', path: 'src/a.js', message: 'Parsing degraded.', degrades_analysis: true,
+  });
   assert.equal(classifyAudit(report, 0, base, head).exit, 2);
+});
+
+test('optional workspace diagnostics are omitted when empty and validated when present', () => {
+  assert.equal(classifyAudit(sample('pass'), 0, base, head).label, 'Clean');
+  const report = sample('pass');
+  report.workspace_diagnostics = [];
+  assert.equal(classifyAudit(report, 0, base, head).label, 'Clean');
+  for (const diagnostic of [
+    {},
+    { kind: 'boundaries-not-configured', path: '.' },
+    { kind: 'boundaries-not-configured', message: 'No boundaries configured.' },
+    { kind: 'boundaries-not-configured', path: '.', message: 'No boundaries configured.', degrades_analysis: 'false' },
+  ]) {
+    const malformed = sample('pass');
+    malformed.workspace_diagnostics = [diagnostic];
+    assert.equal(classifyAudit(malformed, 0, base, head).exit, 2);
+  }
 });
 
 test('CLI keeps verdict on summary write failure and isolates raw JSON from workflow commands', () => {
@@ -180,13 +279,13 @@ test('CLI logs captured tool diagnostics with workflow commands disabled', () =>
 
 test('structured artifact and examples are bounded, attributed, and command-safe', () => {
   const report = sample('warn');
-  report.health = { schema_version: 1, findings: [
+  report.health = { ...report.health, findings: [
     { rule: 'high-cyclomatic-complexity', details: { introduced: false, attribution: 'inherited', path: 'src/inherited.js', name: 'inherited' } },
     { rule: 'high-cyclomatic-complexity', details: { introduced: false, attribution: 'worsened', path: 'src/a.js', line: 4, name: 'f\n::error::bad`', raw: 'SECRET_FRAGMENT' } },
     ...Array.from({ length: 210 }, (_, i) => ({ rule: 'high-cyclomatic-complexity', details: { introduced: true, path: 'src/b.js', line: i + 1, name: 'newFn' + i } })),
   ] };
-  report.duplication = { schema_version: 1, findings: [{ rule: 'code-duplication', details: { introduced: true, instances: [{ file: 'src/c.js', start_line: 3, fragment: 'SECRET_FRAGMENT' }] } }] };
-  report.dead_code = { schema_version: 1, findings: [{
+  report.duplication = { ...report.duplication, findings: [{ rule: 'code-duplication', details: { introduced: true, instances: [{ file: 'src/c.js', start_line: 3, fragment: 'SECRET_FRAGMENT' }] } }] };
+  report.dead_code = { ...report.dead_code, findings: [{
     rule: 'unused-file', details: { introduced: true, path: 'src/unused.js', actions: ['SECRET_FRAGMENT'] },
   }] };
   const result = classifyAudit(report, 0, base, head);
@@ -242,6 +341,15 @@ test('real locked Fallow audits verify clean, warnings, findings and execution e
     git('add', 'package.json', '.fallowrc.json');
     const baseRef = commit('base', existing);
 
+    const emptyRun = audit(baseRef);
+    assert.equal(emptyRun.status, 0, emptyRun.stderr);
+    const emptyReport = JSON.parse(emptyRun.stdout);
+    assert.equal(emptyReport.version, expectedVersion);
+    assert.equal(emptyReport.changed_files_count, 0);
+    assert.equal(emptyReport.type_aware.enabled, false);
+    for (const section of ['dead_code', 'duplication', 'health', 'architecture']) assert.equal(emptyReport[section], undefined);
+    assert.equal(classifyAudit(emptyReport, emptyRun.status, baseRef, baseRef).label, 'Clean');
+
     const cases = [
       { label: 'clean', expected: 'pass', status: 0, source: existing.replace('console.log', 'console.info') },
       { label: 'warn', expected: 'warn', status: 0, source: existing.replace('  return -1;', '  if (x === 4) return 4;\n  return -1;') },
@@ -256,6 +364,8 @@ test('real locked Fallow audits verify clean, warnings, findings and execution e
       const report = JSON.parse(run.stdout);
       assert.equal(report.verdict, fixture.expected);
       assert.equal(report.version, expectedVersion);
+      assert.ok(report.architecture && Array.isArray(report.architecture.findings));
+      assert.equal(report.type_aware.enabled, false);
       const input = path(fixture.label + '.json');
       const output = path(fixture.label + '-artifact.json');
       writeFileSync(input, run.stdout);
