@@ -83,6 +83,13 @@ function hasConsistentGates(report, status) {
   ].every(Boolean);
 }
 
+const list = value => Array.isArray(value) ? value : [];
+
+function hasDegradedAnalysis(report) {
+  return list(report.workspace_diagnostics)
+    .some(diagnostic => diagnostic?.degrades_analysis === true);
+}
+
 export function classifyAudit(report, status, base, head) {
   const error = reason => ({ label: 'Audit execution error', reason, exit: 2 });
   if (status !== 0 && status !== 1) return error('Fallow exited with status ' + (Number.isSafeInteger(status) ? status : 'unknown') + '.');
@@ -97,13 +104,6 @@ export function classifyAudit(report, status, base, head) {
     exit: 0,
     report,
   };
-}
-
-const list = value => Array.isArray(value) ? value : [];
-
-function hasDegradedAnalysis(report) {
-  return list(report.workspace_diagnostics)
-    .some(diagnostic => diagnostic?.degrades_analysis === true);
 }
 const maxExamples = 10;
 const maxArtifactFindings = 200;
