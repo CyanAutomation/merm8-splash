@@ -25,7 +25,6 @@ From `package.json`:
 - For each meaningful user-visible data read or domain action, provide a documented, typed, tested programmatic equivalent where appropriate. UI and programmatic callers should share domain logic, validation, and authorization; do not weaken authorization, expose privileged operations, or add endpoints for presentation-only behavior. Document local-only exceptions.
 - This repository is a frontend for the remote merm8 API: keep domain requests in `lib/api.ts`; document browser-only endpoint preferences, diagram rendering, and export formatting as local responsibilities.
 
-
 ## Change management
 - Keep changes **minimal and localized** to the task.
 - Avoid broad refactors unless explicitly requested.
