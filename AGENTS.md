@@ -22,7 +22,7 @@ From `package.json`:
 
 ## Programmatic capability parity
 
-- For each meaningful user-visible data read or domain action, provide a documented, typed, tested programmatic equivalent where appropriate. UI and programmatic callers should share domain logic, validation, and authorization; do not weaken authorization, expose privileged operations, or add endpoints for presentation-only behavior. Document local-only exceptions.
+- For each meaningful user-visible data read or domain action, provide a documented, typed, tested programmatic equivalent where appropriate. Share domain logic, validation, and authorization across callers. Do not weaken authorization, expose privileged operations outside existing authorization/trust boundaries, or add endpoints for presentation-only behavior. New features should demonstrate parity or document a concise rationale.
 - This repository is a frontend for the remote merm8 API: keep domain requests in `lib/api.ts`; document browser-only endpoint preferences, diagram rendering, and export formatting as local responsibilities.
 
 ## Change management
