@@ -21,20 +21,40 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Verify exact Fallow 4.0.1 install and report protocol
+        run: node --test scripts/fallow-upgrade-contract.test.mjs
       - name: Test Fallow report classification
         run: node --test scripts/fallow-ci-report.test.mjs
       - name: Audit new findings
         shell: bash
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [[ ! "${PR_BASE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || ! base="$(git merge-base HEAD "$PR_BASE_SHA")"; then
+          if [[ ! "${PR_BASE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || [[ ! "${PR_HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+            printf '## Fallow: Audit execution error\n\nMissing or invalid full PR base/head SHA.\n' >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Missing or invalid full PR base/head SHA; Fallow audit is unverified."
+            exit 2
+          fi
+          if ! head="$(git rev-parse --verify 'HEAD^{commit}')" || [[ "$head" != "$PR_HEAD_SHA" ]]; then
+            printf '## Fallow: Audit execution error\n\nChecked-out head does not match the exact PR head SHA.\n' >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Checked-out head does not match the exact PR head SHA; Fallow audit is unverified."
+            exit 2
+          fi
+          if ! merge_bases="$(git merge-base --all "$head" "$PR_BASE_SHA")"; then
             printf '## Fallow: Audit execution error\n\nCannot resolve the PR merge base.\n' >> "$GITHUB_STEP_SUMMARY"
             echo "::error::Missing or unresolvable PR merge base; Fallow audit is unverified."
             exit 2
           fi
-          head="$(git rev-parse HEAD)"
+          mapfile -t base_candidates <<< "$merge_bases"
+          if [[ "${#base_candidates[@]}" -ne 1 ]] || [[ ! "${base_candidates[0]}" =~ ^[0-9a-f]{40}$ ]] \
+            || [[ "$(git rev-parse --verify "${base_candidates[0]}^{commit}")" != "${base_candidates[0]}" ]]; then
+            printf '## Fallow: Audit execution error\n\nPR comparison does not have exactly one full commit merge base.\n' >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::PR comparison does not have exactly one full commit merge base; Fallow audit is unverified."
+            exit 2
+          fi
+          base="${base_candidates[0]}"
           report="$(mktemp)"
           diagnostics="$(mktemp)"
           trap 'rm -f "$report" "$diagnostics"' EXIT
