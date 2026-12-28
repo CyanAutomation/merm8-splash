@@ -37,13 +37,23 @@ const summaryKeys = [
   'invalid_suppression_marker_findings', 'invalid_threshold_override_findings', 'total_findings',
 ];
 
+function hasAuditSummary(summary) {
+  return record(summary) && summaryKeys.every(key => count(summary[key]))
+    && typeof summary.dead_code_has_errors === 'boolean' && hasRuleCounts(summary.by_rule);
+}
+
+function hasWorkspaceDiagnostics(value) {
+  return value === undefined || (Array.isArray(value) && value.every(isWorkspaceDiagnostic));
+}
+
+function hasNoSkippedAnalysis(value) {
+  return value === undefined || (Array.isArray(value) && value.length === 0);
+}
+
 function hasSummaryShape(report) {
-  if (!record(report.summary) || !summaryKeys.every(key => count(report.summary[key]))) return false;
-  if (typeof report.summary.dead_code_has_errors !== 'boolean' || !hasRuleCounts(report.summary.by_rule)) return false;
-  if (report.workspace_diagnostics !== undefined
-    && (!Array.isArray(report.workspace_diagnostics) || !report.workspace_diagnostics.every(isWorkspaceDiagnostic))) return false;
-  if (report.skipped !== undefined && (!Array.isArray(report.skipped) || report.skipped.length > 0)) return false;
-  return true;
+  return hasAuditSummary(report.summary)
+    && hasWorkspaceDiagnostics(report.workspace_diagnostics)
+    && hasNoSkippedAnalysis(report.skipped);
 }
 
 function hasRuleCounts(value) {
