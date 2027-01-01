@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDirectory, '..')
-const workflowPath = path.join(repoRoot, '.github', 'workflows', 'ci.yml')
+const toolNames = ['actionlint', 'zizmor']
 
 export const toolDefinitions = [
   {
@@ -54,38 +54,79 @@ export function getValidationArguments(tool, workflowPaths, workflowDirectory) {
 }
 
 /**
- * Update analyzer release versions and SHA-256 digests in the workflow.
- * @param {string} workflow
+ * Validate the analyzer pin manifest used by CI and the updater.
+ * @param {string} manifest
+ * @returns {{ actionlint: { version: string, sha256: string }, zizmor: { version: string, sha256: string } }}
+ */
+export function parseWorkflowToolPins(manifest) {
+  let pins
+  try {
+    pins = JSON.parse(manifest)
+  } catch {
+    throw new Error('Invalid workflow tool pin manifest')
+  }
+
+  if (
+    !pins ||
+    typeof pins !== 'object' ||
+    Array.isArray(pins) ||
+    Object.keys(pins).sort().join(',') !== toolNames.join(',')
+  ) {
+    throw new Error('Invalid workflow tool pin manifest')
+  }
+
+  for (const toolName of toolNames) {
+    const pin = pins[toolName]
+    if (
+      !pin ||
+      typeof pin !== 'object' ||
+      Array.isArray(pin) ||
+      Object.keys(pin).sort().join(',') !== 'sha256,version' ||
+      typeof pin.version !== 'string' ||
+      !/^\d+\.\d+\.\d+$/.test(pin.version) ||
+      typeof pin.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(pin.sha256)
+    ) {
+      throw new Error(`Invalid ${toolName} release version or SHA-256 digest in workflow tool pin manifest`)
+    }
+  }
+
+  return pins
+}
+
+/**
+ * Read and validate the analyzer pin manifest used by CI.
+ * @param {string} [root]
+ */
+export function readWorkflowToolPins(root = repoRoot) {
+  return parseWorkflowToolPins(readFileSync(path.join(root, '.github', 'workflow-tool-pins.json'), 'utf8'))
+}
+
+/**
+ * Update analyzer release versions and SHA-256 digests in the non-workflow manifest.
+ * @param {string} manifest
  * @param {{ actionlint: { version: string, sha256: string }, zizmor: { version: string, sha256: string } }} releases
  * @returns {string}
  */
-export function updateWorkflowToolPins(workflow, releases) {
-  let updated = workflow
+export function updateWorkflowToolPins(manifest, releases) {
+  const updated = parseWorkflowToolPins(manifest)
 
-  for (const toolName of ['actionlint', 'zizmor']) {
+  for (const toolName of toolNames) {
     const release = releases[toolName]
     if (
       !release ||
+      typeof release.version !== 'string' ||
       !/^\d+\.\d+\.\d+$/.test(release.version) ||
+      typeof release.sha256 !== 'string' ||
       !/^[a-f0-9]{64}$/.test(release.sha256)
     ) {
       throw new Error(`Invalid ${toolName} release version or SHA-256 digest`)
     }
 
-    for (const [kind, value, pattern] of [
-      ['version', release.version, new RegExp(`^([\\t ]*${toolName}_version=')[^']+('\\s*)$`, 'gm')],
-      ['sha256', release.sha256, new RegExp(`^([\\t ]*${toolName}_sha256=')[^']+('\\s*)$`, 'gm')],
-    ]) {
-      const matches = [...updated.matchAll(pattern)]
-      if (matches.length !== 1) {
-        throw new Error(`Expected exactly one ${toolName}_${kind} pin, found ${matches.length}`)
-      }
-
-      updated = updated.replace(pattern, (_match, prefix, suffix) => `${prefix}${value}${suffix}`)
-    }
+    updated[toolName] = { version: release.version, sha256: release.sha256 }
   }
 
-  return updated
+  return `${JSON.stringify(updated, null, 2)}\n`
 }
 
 function getReleaseVersion(tool, release) {
@@ -181,21 +222,22 @@ export async function fetchLatestToolRelease(
   }
 }
 
-function workflowFiles() {
-  return readdirSync(path.join(repoRoot, '.github', 'workflows'))
+function workflowFiles(root = repoRoot) {
+  return readdirSync(path.join(root, '.github', 'workflows'))
     .filter((filename) => /\.ya?ml$/i.test(filename))
     .map((filename) => path.join('.github', 'workflows', filename))
 }
 
 /**
  * @param {Array<{ tool: (typeof toolDefinitions)[number], archive: Buffer }>} releases
+ * @param {string} [root]
  */
-function validateWorkflowsWithReleases(releases) {
+function validateWorkflowsWithReleases(releases, root = repoRoot) {
   const tempDirectory = mkdtempSync(path.join(tmpdir(), 'workflow-tool-update-'))
 
   try {
-    const workflowPaths = workflowFiles()
-    const workflowDirectory = path.join(repoRoot, '.github', 'workflows')
+    const workflowPaths = workflowFiles(root)
+    const workflowDirectory = path.join(root, '.github', 'workflows')
     for (const release of releases) {
       const { tool } = release
       const archivePath = path.join(tempDirectory, `${tool.executable}.tar.gz`)
@@ -209,7 +251,7 @@ function validateWorkflowsWithReleases(releases) {
       const childEnvironment = { ...process.env }
       delete childEnvironment.GITHUB_TOKEN
       execFileSync(executablePath, validationArgs, {
-        cwd: repoRoot,
+        cwd: root,
         env: childEnvironment,
         stdio: 'inherit',
       })
@@ -219,8 +261,32 @@ function validateWorkflowsWithReleases(releases) {
   }
 }
 
-async function updateWorkflowToolPinsFromReleases() {
-  const latestReleases = await Promise.all(toolDefinitions.map(fetchLatestToolRelease))
+function writeGitHubOutput(output) {
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, output)
+  } else {
+    process.stdout.write(output)
+  }
+}
+
+function writeGitHubSummary(summary) {
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary)
+  }
+}
+
+/**
+ * Fetch and validate candidate releases, then update only the non-workflow pin manifest.
+ * @param {{ repoRoot?: string, fetchRelease?: typeof fetchLatestToolRelease, validate?: typeof validateWorkflowsWithReleases, writeOutput?: (output: string) => void, writeSummary?: (summary: string) => void }} [options]
+ */
+export async function updateWorkflowToolPinsFromReleases({
+  repoRoot: root = repoRoot,
+  fetchRelease = fetchLatestToolRelease,
+  validate = validateWorkflowsWithReleases,
+  writeOutput = writeGitHubOutput,
+  writeSummary = writeGitHubSummary,
+} = {}) {
+  const latestReleases = await Promise.all(toolDefinitions.map((tool) => fetchRelease(tool)))
   const releaseMap = Object.fromEntries(
     toolDefinitions.map((tool, index) => [
       tool.name,
@@ -228,57 +294,63 @@ async function updateWorkflowToolPinsFromReleases() {
     ]),
   )
 
-  const currentWorkflow = readFileSync(workflowPath, 'utf8')
-  const updatedWorkflow = updateWorkflowToolPins(currentWorkflow, releaseMap)
-  const changed = updatedWorkflow !== currentWorkflow
+  const currentManifest = readFileSync(path.join(root, '.github', 'workflow-tool-pins.json'), 'utf8')
+  const updatedManifest = updateWorkflowToolPins(currentManifest, releaseMap)
+  const changed = updatedManifest !== currentManifest
 
   if (changed) {
-    writeFileSync(workflowPath, updatedWorkflow)
-    try {
-      validateWorkflowsWithReleases(
-        toolDefinitions.map((tool, index) => ({
-          tool,
-          archive: latestReleases[index].archive,
-        })),
-      )
-    } catch (error) {
-      writeFileSync(workflowPath, currentWorkflow)
-      throw error
-    }
+    validate(
+      toolDefinitions.map((tool, index) => ({
+        tool,
+        archive: latestReleases[index].archive,
+      })),
+      root,
+    )
+    writeFileSync(path.join(root, '.github', 'workflow-tool-pins.json'), updatedManifest)
   }
 
   const output = `changed=${changed}\n`
-  if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, output)
-  } else {
-    process.stdout.write(output)
-  }
+  writeOutput(output)
 
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(
-      process.env.GITHUB_STEP_SUMMARY,
-      [
-        '## Workflow analyzer pins',
-        '',
-        '| Tool | Version | SHA-256 |',
-        '|---|---|---|',
-        ...toolDefinitions.map((tool, index) => {
-          const release = latestReleases[index]
-          return `| ${tool.name} | ${release.version} | \`${release.sha256}\` |`
-        }),
-        '',
-        changed
-          ? 'The updated pins passed actionlint and zizmor before a pull request was created.'
-          : 'Both analyzer pins are current.',
-        '',
-      ].join('\n'),
-    )
-  }
+  writeSummary(
+    [
+      '## Workflow analyzer pins',
+      '',
+      '| Tool | Version | SHA-256 |',
+      '|---|---|---|',
+      ...toolDefinitions.map((tool, index) => {
+        const release = latestReleases[index]
+        return `| ${tool.name} | ${release.version} | \`${release.sha256}\` |`
+      }),
+      '',
+      changed
+        ? 'The updated pins passed actionlint and zizmor before a pull request was created.'
+        : 'Both analyzer pins are current.',
+      '',
+    ].join('\n'),
+  )
+
+  return { changed, manifest: updatedManifest }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  updateWorkflowToolPinsFromReleases().catch((error) => {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
-    process.exitCode = 1
-  })
+  const [mode, toolName] = process.argv.slice(2)
+  if (mode === '--print') {
+    try {
+      const tool = toolDefinitions.find((definition) => definition.name === toolName)
+      if (!tool || process.argv.length !== 4) {
+        throw new Error('Usage: node scripts/update-workflow-tool-pins.mjs --print <actionlint|zizmor>')
+      }
+      const pin = readWorkflowToolPins()[tool.name]
+      process.stdout.write(`${pin.version} ${pin.sha256}\n`)
+    } catch (error) {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
+      process.exitCode = 1
+    }
+  } else {
+    updateWorkflowToolPinsFromReleases().catch((error) => {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
+      process.exitCode = 1
+    })
+  }
 }
