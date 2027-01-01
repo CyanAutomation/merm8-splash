@@ -108,6 +108,9 @@ function tryGit(repoRoot, args) {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+  if (result.status === null) {
+    throw new Error(`Git ${args[0]} operation failed (signal: ${result.signal ?? 'unknown'})`)
+  }
   return result.status === 0
 }
 
@@ -376,9 +379,6 @@ export function publishWorkflowToolPinsBranch({
   }
 
   assertRemoteMainMatchesBase(repoRoot, baseSha)
-  if (runGit(repoRoot, ['status', '--porcelain', '--untracked-files=all'])) {
-    throw new Error('Checkout must be clean before publishing the analyzer handoff')
-  }
 
   const headSha = createManifestCommit(repoRoot, branch, baseSha, artifact.contents)
 

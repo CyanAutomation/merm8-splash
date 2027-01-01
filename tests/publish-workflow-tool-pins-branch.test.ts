@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   getWorkflowToolPinsBranchName,
@@ -172,6 +172,31 @@ describe('publishWorkflowToolPinsBranch', () => {
       expect(() => publish(fixture)).toThrow(/main moved since the reviewed source SHA/i)
       expect(runGit(fixture.repoRoot, ['ls-remote', '--heads', 'origin']))
         .not.toContain('workflow-tool-pins-handoff')
+    })
+  })
+
+  it('reports a Git push process terminated by signal instead of treating it as a branch race', () => {
+    withFixture((fixture) => {
+      const wrapperDirectory = join(fixture.root, 'git-wrapper')
+      const wrapperPath = join(wrapperDirectory, 'git')
+      const realGitPath = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+      mkdirSync(wrapperDirectory)
+      writeFileSync(
+        wrapperPath,
+        `#!/bin/sh\nif [ "$1" = push ]; then kill -TERM "$$"; fi\nexec "${realGitPath}" "$@"\n`,
+      )
+      chmodSync(wrapperPath, 0o755)
+
+      const previousPath = process.env.PATH
+      process.env.PATH = `${wrapperDirectory}${delimiter}${previousPath ?? ''}`
+      try {
+        expect(() => publish(fixture)).toThrow(/Git push operation failed \(signal: SIGTERM\)/)
+        expect(runGit(fixture.repoRoot, ['ls-remote', '--heads', 'origin']))
+          .not.toContain('workflow-tool-pins-handoff')
+      } finally {
+        if (previousPath === undefined) delete process.env.PATH
+        else process.env.PATH = previousPath
+      }
     })
   })
 
