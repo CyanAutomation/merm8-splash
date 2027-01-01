@@ -1,55 +1,185 @@
 import { describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   fetchLatestToolRelease,
   getValidationArguments,
+  parseWorkflowToolPins,
+  readWorkflowToolPins,
   toolDefinitions,
   updateWorkflowToolPins,
+  updateWorkflowToolPinsFromReleases,
 } from '../scripts/update-workflow-tool-pins.mjs'
 
-const workflow = [
-  "actionlint_version='1.7.12'",
-  `actionlint_sha256='${'a'.repeat(64)}'`,
-  "zizmor_version='1.30.1'",
-  `zizmor_sha256='${'b'.repeat(64)}'`,
-].join('\n')
+const manifest = `${JSON.stringify({
+  actionlint: { version: '1.7.12', sha256: 'a'.repeat(64) },
+  zizmor: { version: '1.30.1', sha256: 'b'.repeat(64) },
+}, null, 2)}\n`
+
+const updatedReleases = {
+  actionlint: { version: '1.8.0', sha256: 'c'.repeat(64) },
+  zizmor: { version: '1.31.0', sha256: 'd'.repeat(64) },
+}
+
+function createTemporaryProject() {
+  const root = mkdtempSync(join(tmpdir(), 'workflow-tool-pins-'))
+  const workflows = join(root, '.github', 'workflows')
+  mkdirSync(workflows, { recursive: true })
+  writeFileSync(join(root, '.github', 'workflow-tool-pins.json'), manifest)
+  writeFileSync(join(workflows, 'ci.yml'), 'ci workflow fixture\n')
+  writeFileSync(join(workflows, 'update-workflow-tools.yml'), 'updater workflow fixture\n')
+  return root
+}
 
 describe('updateWorkflowToolPins', () => {
-  it('updates each analyzer version and checksum together', () => {
-    const updated = updateWorkflowToolPins(workflow, {
-      actionlint: { version: '1.8.0', sha256: 'c'.repeat(64) },
-      zizmor: { version: '1.31.0', sha256: 'd'.repeat(64) },
-    })
+  it('updates each analyzer version and checksum together in a stable manifest', () => {
+    const updated = updateWorkflowToolPins(manifest, updatedReleases)
 
-    expect(updated).toContain("actionlint_version='1.8.0'")
-    expect(updated).toContain(`actionlint_sha256='${'c'.repeat(64)}'`)
-    expect(updated).toContain("zizmor_version='1.31.0'")
-    expect(updated).toContain(`zizmor_sha256='${'d'.repeat(64)}'`)
-    expect(updated).not.toContain("actionlint_version='1.7.12'")
-    expect(updated).not.toContain("zizmor_version='1.30.1'")
+    expect(parseWorkflowToolPins(updated)).toEqual(updatedReleases)
+    expect(updated.endsWith('\n')).toBe(true)
   })
 
-  it('leaves the workflow unchanged when versions and checksums match', () => {
-    expect(updateWorkflowToolPins(workflow, {
-      actionlint: { version: '1.7.12', sha256: 'a'.repeat(64) },
-      zizmor: { version: '1.30.1', sha256: 'b'.repeat(64) },
-    })).toBe(workflow)
+  it('leaves the manifest byte-for-byte unchanged when versions and checksums match', () => {
+    expect(updateWorkflowToolPins(manifest, parseWorkflowToolPins(manifest))).toBe(manifest)
   })
 
-  it('rejects invalid versions, checksums, and missing pin declarations', () => {
-    expect(() => updateWorkflowToolPins(workflow, {
+  it('rejects invalid versions, digests, malformed manifests, and missing pin declarations', () => {
+    expect(() => updateWorkflowToolPins(manifest, {
       actionlint: { version: 'latest', sha256: 'c'.repeat(64) },
       zizmor: { version: '1.31.0', sha256: 'd'.repeat(64) },
     })).toThrow(/Invalid actionlint release/)
 
-    expect(() => updateWorkflowToolPins(workflow, {
+    expect(() => updateWorkflowToolPins(manifest, {
       actionlint: { version: '1.8.0', sha256: 'not-a-sha256' },
       zizmor: { version: '1.31.0', sha256: 'd'.repeat(64) },
     })).toThrow(/Invalid actionlint release/)
 
-    expect(() => updateWorkflowToolPins(workflow.replace("zizmor_version='1.30.1'\n", ''), {
+    expect(() => updateWorkflowToolPins(manifest, {
+      actionlint: { version: '1.8.0', sha256: 'c'.repeat(64) },
+    })).toThrow(/Invalid zizmor release/)
+
+    expect(() => parseWorkflowToolPins('{ malformed json')).toThrow(/Invalid workflow tool pin manifest/)
+    expect(() => parseWorkflowToolPins(JSON.stringify({
       actionlint: { version: '1.8.0', sha256: 'c'.repeat(64) },
       zizmor: { version: '1.31.0', sha256: 'd'.repeat(64) },
-    })).toThrow(/exactly one zizmor_version pin/)
+      extra: { version: '1.0.0', sha256: 'e'.repeat(64) },
+    }))).toThrow(/Invalid workflow tool pin manifest/)
+
+    expect(() => parseWorkflowToolPins(JSON.stringify({
+      actionlint: { version: 'latest', sha256: 'c'.repeat(64) },
+      zizmor: { version: '1.31.0', sha256: 'd'.repeat(64) },
+    }))).toThrow(/Invalid actionlint release/)
+    expect(() => parseWorkflowToolPins(JSON.stringify({
+      actionlint: { version: '1.8.0', sha256: 'C'.repeat(64) },
+      zizmor: { version: '1.31.0', sha256: 'd'.repeat(64) },
+    }))).toThrow(/Invalid actionlint release/)
+  })
+})
+
+describe('updateWorkflowToolPinsFromReleases', () => {
+  it('does not write a manifest when either analyzer rejects the workflows', async () => {
+    const root = createTemporaryProject()
+    const manifestPath = join(root, '.github', 'workflow-tool-pins.json')
+    const validate = vi.fn(() => {
+      throw new Error('zizmor exited with status 1')
+    })
+    const writeOutput = vi.fn()
+
+    try {
+      await expect(updateWorkflowToolPinsFromReleases({
+        repoRoot: root,
+        fetchRelease: async (tool) => ({
+          ...updatedReleases[tool.name],
+          archive: Buffer.from(`${tool.name} archive`),
+        }),
+        validate,
+        writeOutput,
+        writeSummary: vi.fn(),
+      })).rejects.toThrow('zizmor exited with status 1')
+
+      expect(validate).toHaveBeenCalledOnce()
+      expect(readFileSync(manifestPath, 'utf8')).toBe(manifest)
+      expect(writeOutput).not.toHaveBeenCalled()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('changes only the pin manifest after successful read-only validation', async () => {
+    const root = createTemporaryProject()
+    const manifestPath = join(root, '.github', 'workflow-tool-pins.json')
+    const ciPath = join(root, '.github', 'workflows', 'ci.yml')
+    const updaterPath = join(root, '.github', 'workflows', 'update-workflow-tools.yml')
+    const ciBefore = readFileSync(ciPath, 'utf8')
+    const updaterBefore = readFileSync(updaterPath, 'utf8')
+    const validate = vi.fn()
+    const output = vi.fn()
+
+    try {
+      await updateWorkflowToolPinsFromReleases({
+        repoRoot: root,
+        fetchRelease: async (tool) => ({
+          ...updatedReleases[tool.name],
+          archive: Buffer.from(`${tool.name} archive`),
+        }),
+        validate,
+        writeOutput: output,
+        writeSummary: vi.fn(),
+      })
+
+      expect(validate).toHaveBeenCalledOnce()
+      expect(readFileSync(manifestPath, 'utf8')).toBe(updateWorkflowToolPins(manifest, updatedReleases))
+      expect(readFileSync(ciPath, 'utf8')).toBe(ciBefore)
+      expect(readFileSync(updaterPath, 'utf8')).toBe(updaterBefore)
+      expect(output).toHaveBeenCalledWith('changed=true\n')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reports deterministic no-change without invoking analyzers', async () => {
+    const root = createTemporaryProject()
+    const validate = vi.fn()
+    const output = vi.fn()
+
+    try {
+      await updateWorkflowToolPinsFromReleases({
+        repoRoot: root,
+        fetchRelease: async (tool) => ({
+          ...parseWorkflowToolPins(manifest)[tool.name],
+          archive: Buffer.from(`${tool.name} archive`),
+        }),
+        validate,
+        writeOutput: output,
+        writeSummary: vi.fn(),
+      })
+
+      expect(validate).not.toHaveBeenCalled()
+      expect(output).toHaveBeenCalledWith('changed=false\n')
+      expect(readFileSync(join(root, '.github', 'workflow-tool-pins.json'), 'utf8')).toBe(manifest)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('uses the default repository root when no repoRoot override is supplied', async () => {
+    const currentPins = readWorkflowToolPins()
+    const validate = vi.fn()
+    const output = vi.fn()
+
+    await updateWorkflowToolPinsFromReleases({
+      fetchRelease: async (tool) => ({
+        ...currentPins[tool.name],
+        archive: Buffer.from(`${tool.name} archive`),
+      }),
+      validate,
+      writeOutput: output,
+      writeSummary: vi.fn(),
+    })
+
+    expect(validate).not.toHaveBeenCalled()
+    expect(output).toHaveBeenCalledWith('changed=false\n')
   })
 })
 

@@ -15,6 +15,9 @@ const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8')
 const containerSmokeScript = readFileSync(join(repoRoot, 'scripts', 'smoke-container.sh'), 'utf8')
 const readmeLinksWorkflow = readFileSync(join(workflowDirectory, 'readme-links.yml'), 'utf8')
 const updaterWorkflow = readFileSync(join(workflowDirectory, 'update-workflow-tools.yml'), 'utf8')
+const workflowToolPins = JSON.parse(
+  readFileSync(join(repoRoot, '.github', 'workflow-tool-pins.json'), 'utf8'),
+)
 
 function yamlBlock(source: string, header: string): string {
   const lines = source.split(/\r?\n/)
@@ -351,12 +354,15 @@ it('serializes each Kaseki workflow independently', () => {
   }
 })
 
-it('automates analyzer version and checksum updates behind a validated pull request', () => {
+it('automates analyzer pin updates through a validated non-workflow manifest', () => {
   expect(updaterWorkflow).toContain("cron: '0 7 1 * *'")
   expect(updaterWorkflow).toContain('workflow_dispatch:')
   expect(updaterWorkflow).toContain('node scripts/update-workflow-tool-pins.mjs')
   expect(updaterWorkflow).toContain('contents: write')
   expect(updaterWorkflow).toContain('pull-requests: write')
+  expect(updaterWorkflow).not.toContain('workflows: write')
+  expect(updaterWorkflow).not.toContain('.github/workflows/ci.yml')
+  expect(updaterWorkflow).toContain('add-paths: .github/workflow-tool-pins.json')
 
   const validationJob = yamlBlock(updaterWorkflow, 'prepare:')
   expect(validationJob).toContain('contents: read')
@@ -365,22 +371,51 @@ it('automates analyzer version and checksum updates behind a validated pull requ
   expect(validationJob).not.toContain('pull-requests: write')
   expect(validationJob).toContain('Update and validate analyzer pins')
   expect(validationJob).toContain('GITHUB_TOKEN: ${{ github.token }}')
+  expect(validationJob).toContain('cp .github/workflow-tool-pins.json workflow-update/workflow-tool-pins.json')
+  expect(validationJob).toContain('path: workflow-update/workflow-tool-pins.json')
 
   const pullRequestJob = yamlBlock(updaterWorkflow, 'open-pull-request:')
   expect(pullRequestJob).toContain("if: needs.prepare.outputs.changed == 'true'")
+  expect(pullRequestJob).toContain(
+    'cp workflow-update/workflow-tool-pins.json .github/workflow-tool-pins.json',
+  )
 
   const createPullRequestStep = workflowStepBlock(pullRequestJob, 'Create analyzer update pull request')
   // The workflow is the source of truth for the immutable action revision.
   expect(yamlScalar(createPullRequestStep, 'uses')).toMatch(/^peter-evans\/create-pull-request@[0-9a-f]{40}$/)
 })
 
-it('keeps analyzer versions and checksums together in CI download commands', () => {
-  expect(ciWorkflow).toContain("actionlint_version='1.7.12'")
-  expect(ciWorkflow).toContain('actionlint_sha256=')
+it('reads validated analyzer versions and checksums from the manifest in CI', () => {
+  expect(ciWorkflow).toContain('node scripts/update-workflow-tool-pins.mjs --print actionlint')
+  expect(ciWorkflow).toContain('node scripts/update-workflow-tool-pins.mjs --print zizmor')
+  expect(ciWorkflow).not.toContain("actionlint_version='")
+  expect(ciWorkflow).not.toContain("zizmor_version='")
+  expect(ciWorkflow).not.toContain('actionlint_sha256=')
+  expect(ciWorkflow).not.toContain('zizmor_sha256=')
   expect(ciWorkflow).toContain('v${actionlint_version}/actionlint_${actionlint_version}_linux_amd64.tar.gz')
-  expect(ciWorkflow).toContain("zizmor_version='1.30.1'")
-  expect(ciWorkflow).toContain('zizmor_sha256=')
   expect(ciWorkflow).toContain('v${zizmor_version}/zizmor-x86_64-unknown-linux-gnu.tar.gz')
+
+  expect(workflowToolPins).toEqual({
+    actionlint: {
+      version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
+      sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+    },
+    zizmor: {
+      version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
+      sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+    },
+  })
+  expect(workflowToolPins.actionlint.sha256).toHaveLength(64)
+  expect(workflowToolPins.zizmor.sha256).toHaveLength(64)
+
+  for (const toolName of ['actionlint', 'zizmor'] as const) {
+    const output = execFileSync(
+      process.execPath,
+      ['scripts/update-workflow-tool-pins.mjs', '--print', toolName],
+      { cwd: repoRoot, encoding: 'utf8' },
+    ).trim()
+    expect(output).toBe(`${workflowToolPins[toolName].version} ${workflowToolPins[toolName].sha256}`)
+  }
 })
 
 it('runs external README link checks on a schedule with read-only permissions', () => {

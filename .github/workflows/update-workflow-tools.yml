@@ -33,17 +33,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/update-workflow-tool-pins.mjs
-      - name: Prepare pull request file
+      - name: Prepare validated pin manifest
         if: steps.update.outputs.changed == 'true'
         run: |
           mkdir -p workflow-update
-          cp .github/workflows/ci.yml workflow-update/ci.yml
-      - name: Upload updated CI workflow
+          cp .github/workflow-tool-pins.json workflow-update/workflow-tool-pins.json
+      - name: Upload validated pin manifest
         if: steps.update.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: workflow-tool-pins
-          path: workflow-update/ci.yml
+          path: workflow-update/workflow-tool-pins.json
           if-no-files-found: error
           retention-days: 1
 
@@ -66,7 +66,7 @@ jobs:
           name: workflow-tool-pins
           path: workflow-update
       - name: Apply validated analyzer pins
-        run: cp workflow-update/ci.yml .github/workflows/ci.yml
+        run: cp workflow-update/workflow-tool-pins.json .github/workflow-tool-pins.json
       - name: Create analyzer update pull request
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
@@ -74,9 +74,11 @@ jobs:
           base: main
           branch: automation/workflow-tool-pins
           delete-branch: true
+          add-paths: .github/workflow-tool-pins.json
           commit-message: 'chore: update GitHub Actions analyzer pins'
           title: 'chore: update GitHub Actions analyzer pins'
           body: >-
-            This pull request updates the pinned actionlint and zizmor releases and
-            their SHA-256 checksums. The new binaries passed actionlint and zizmor
-            against the workflow files before this pull request was opened.
+            This pull request updates the actionlint and zizmor versions and SHA-256
+            checksums in the validated non-workflow manifest. Both new binaries
+            passed validation against all workflow files before this pull request
+            was opened.
