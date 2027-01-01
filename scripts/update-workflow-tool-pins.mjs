@@ -324,7 +324,7 @@ export async function updateWorkflowToolPinsFromReleases({
       }),
       '',
       changed
-        ? 'The updated pins passed actionlint and zizmor before a pull request was created.'
+        ? 'The updated pins passed actionlint and zizmor before the manifest-only branch handoff.'
         : 'Both analyzer pins are current.',
       '',
     ].join('\n'),

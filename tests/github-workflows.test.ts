@@ -15,6 +15,7 @@ const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8')
 const containerSmokeScript = readFileSync(join(repoRoot, 'scripts', 'smoke-container.sh'), 'utf8')
 const readmeLinksWorkflow = readFileSync(join(workflowDirectory, 'readme-links.yml'), 'utf8')
 const updaterWorkflow = readFileSync(join(workflowDirectory, 'update-workflow-tools.yml'), 'utf8')
+const branchPublisherScript = readFileSync(join(repoRoot, 'scripts', 'publish-workflow-tool-pins-branch.mjs'), 'utf8')
 const workflowToolPins = JSON.parse(
   readFileSync(join(repoRoot, '.github', 'workflow-tool-pins.json'), 'utf8'),
 )
@@ -354,15 +355,17 @@ it('serializes each Kaseki workflow independently', () => {
   }
 })
 
-it('automates analyzer pin updates through a validated non-workflow manifest', () => {
+it('hands validated analyzer pins off through a contents-only branch publisher', () => {
   expect(updaterWorkflow).toContain("cron: '0 7 1 * *'")
   expect(updaterWorkflow).toContain('workflow_dispatch:')
   expect(updaterWorkflow).toContain('node scripts/update-workflow-tool-pins.mjs')
   expect(updaterWorkflow).toContain('contents: write')
-  expect(updaterWorkflow).toContain('pull-requests: write')
+  expect(updaterWorkflow).not.toContain('pull-requests: write')
   expect(updaterWorkflow).not.toContain('workflows: write')
   expect(updaterWorkflow).not.toContain('.github/workflows/ci.yml')
-  expect(updaterWorkflow).toContain('add-paths: .github/workflow-tool-pins.json')
+  expect(updaterWorkflow).not.toContain('peter-evans/create-pull-request@')
+  expect(updaterWorkflow).toContain('node scripts/publish-workflow-tool-pins-branch.mjs')
+  expect(branchPublisherScript).toContain('automation-workflow-tool-pins-handoff')
 
   const validationJob = yamlBlock(updaterWorkflow, 'prepare:')
   expect(validationJob).toContain('contents: read')
@@ -373,16 +376,19 @@ it('automates analyzer pin updates through a validated non-workflow manifest', (
   expect(validationJob).toContain('GITHUB_TOKEN: ${{ github.token }}')
   expect(validationJob).toContain('cp .github/workflow-tool-pins.json workflow-update/workflow-tool-pins.json')
   expect(validationJob).toContain('path: workflow-update/workflow-tool-pins.json')
+  expect(validationJob).toContain('base_sha: ${{ github.sha }}')
+  expect(validationJob).toContain('manifest_sha256: ${{ steps.manifest.outputs.sha256 }}')
 
-  const pullRequestJob = yamlBlock(updaterWorkflow, 'open-pull-request:')
-  expect(pullRequestJob).toContain("if: needs.prepare.outputs.changed == 'true'")
-  expect(pullRequestJob).toContain(
-    'cp workflow-update/workflow-tool-pins.json .github/workflow-tool-pins.json',
-  )
-
-  const createPullRequestStep = workflowStepBlock(pullRequestJob, 'Create analyzer update pull request')
-  // The workflow is the source of truth for the immutable action revision.
-  expect(yamlScalar(createPullRequestStep, 'uses')).toMatch(/^peter-evans\/create-pull-request@[0-9a-f]{40}$/)
+  const branchJob = yamlBlock(updaterWorkflow, 'publish-branch:')
+  expect(branchJob).toContain("if: needs.prepare.outputs.changed == 'true'")
+  expect(branchJob).toContain('contents: write')
+  expect(branchJob).not.toContain('pull-requests: write')
+  expect(branchJob).toContain('ref: ${{ needs.prepare.outputs.base_sha }}')
+  expect(branchJob).toContain('ARTIFACT_DIRECTORY: ${{ runner.temp }}/workflow-update')
+  expect(branchJob).toContain('BASE_SHA: ${{ needs.prepare.outputs.base_sha }}')
+  expect(branchJob).toContain('RUN_SHA: ${{ github.sha }}')
+  expect(branchJob).toContain('MANIFEST_SHA256: ${{ needs.prepare.outputs.manifest_sha256 }}')
+  expect(branchJob).not.toContain('create-pull-request')
 })
 
 it('reads validated analyzer versions and checksums from the manifest in CI', () => {
