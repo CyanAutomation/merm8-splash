@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url))
-const repoRoot = path.resolve(scriptDirectory, '..')
+const defaultRepoRoot = path.resolve(scriptDirectory, '..')
 const toolNames = ['actionlint', 'zizmor']
 
 export const toolDefinitions = [
@@ -98,7 +98,7 @@ export function parseWorkflowToolPins(manifest) {
  * Read and validate the analyzer pin manifest used by CI.
  * @param {string} [root]
  */
-export function readWorkflowToolPins(root = repoRoot) {
+export function readWorkflowToolPins(root = defaultRepoRoot) {
   return parseWorkflowToolPins(readFileSync(path.join(root, '.github', 'workflow-tool-pins.json'), 'utf8'))
 }
 
@@ -222,7 +222,7 @@ export async function fetchLatestToolRelease(
   }
 }
 
-function workflowFiles(root = repoRoot) {
+function workflowFiles(root = defaultRepoRoot) {
   return readdirSync(path.join(root, '.github', 'workflows'))
     .filter((filename) => /\.ya?ml$/i.test(filename))
     .map((filename) => path.join('.github', 'workflows', filename))
@@ -232,7 +232,7 @@ function workflowFiles(root = repoRoot) {
  * @param {Array<{ tool: (typeof toolDefinitions)[number], archive: Buffer }>} releases
  * @param {string} [root]
  */
-function validateWorkflowsWithReleases(releases, root = repoRoot) {
+function validateWorkflowsWithReleases(releases, root = defaultRepoRoot) {
   const tempDirectory = mkdtempSync(path.join(tmpdir(), 'workflow-tool-update-'))
 
   try {
@@ -280,7 +280,7 @@ function writeGitHubSummary(summary) {
  * @param {{ repoRoot?: string, fetchRelease?: typeof fetchLatestToolRelease, validate?: typeof validateWorkflowsWithReleases, writeOutput?: (output: string) => void, writeSummary?: (summary: string) => void }} [options]
  */
 export async function updateWorkflowToolPinsFromReleases({
-  repoRoot: root = repoRoot,
+  repoRoot: root = defaultRepoRoot,
   fetchRelease = fetchLatestToolRelease,
   validate = validateWorkflowsWithReleases,
   writeOutput = writeGitHubOutput,

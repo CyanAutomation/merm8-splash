@@ -405,6 +405,8 @@ it('reads validated analyzer versions and checksums from the manifest in CI', ()
       sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
     },
   })
+  expect(workflowToolPins.actionlint.sha256).toHaveLength(64)
+  expect(workflowToolPins.zizmor.sha256).toHaveLength(64)
 
   for (const toolName of ['actionlint', 'zizmor'] as const) {
     const output = execFileSync(

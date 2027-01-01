@@ -6,6 +6,7 @@ import {
   fetchLatestToolRelease,
   getValidationArguments,
   parseWorkflowToolPins,
+  readWorkflowToolPins,
   toolDefinitions,
   updateWorkflowToolPins,
   updateWorkflowToolPinsFromReleases,
@@ -160,6 +161,25 @@ describe('updateWorkflowToolPinsFromReleases', () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+
+  it('uses the default repository root when no repoRoot override is supplied', async () => {
+    const currentPins = readWorkflowToolPins()
+    const validate = vi.fn()
+    const output = vi.fn()
+
+    await updateWorkflowToolPinsFromReleases({
+      fetchRelease: async (tool) => ({
+        ...currentPins[tool.name],
+        archive: Buffer.from(`${tool.name} archive`),
+      }),
+      validate,
+      writeOutput: output,
+      writeSummary: vi.fn(),
+    })
+
+    expect(validate).not.toHaveBeenCalled()
+    expect(output).toHaveBeenCalledWith('changed=false\n')
   })
 })
 
