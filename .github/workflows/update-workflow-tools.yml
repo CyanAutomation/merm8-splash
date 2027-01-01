@@ -21,6 +21,8 @@ jobs:
       contents: read
     outputs:
       changed: ${{ steps.update.outputs.changed }}
+      base_sha: ${{ github.sha }}
+      manifest_sha256: ${{ steps.manifest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -35,9 +37,13 @@ jobs:
         run: node scripts/update-workflow-tool-pins.mjs
       - name: Prepare validated pin manifest
         if: steps.update.outputs.changed == 'true'
+        id: manifest
         run: |
+          set -euo pipefail
           mkdir -p workflow-update
           cp .github/workflow-tool-pins.json workflow-update/workflow-tool-pins.json
+          sha256="$(sha256sum workflow-update/workflow-tool-pins.json | cut -d ' ' -f 1)"
+          printf 'sha256=%s\n' "$sha256" >> "$GITHUB_OUTPUT"
       - name: Upload validated pin manifest
         if: steps.update.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -47,38 +53,40 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  open-pull-request:
-    name: Open analyzer update pull request
+      - name: Summarize unchanged analyzer pins
+        if: steps.update.outputs.changed != 'true'
+        env:
+          BASE_SHA: ${{ github.sha }}
+        run: |
+          {
+            printf '## Analyzer branch handoff\n\n'
+            printf 'Status: no-change\n'
+            printf 'Validated base SHA: %s\n\n' "\`$BASE_SHA\`"
+            printf 'No analyzer pin changes; no branch was created.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-branch:
+    name: Publish validated analyzer handoff branch
     needs: prepare
-    if: needs.prepare.outputs.changed == 'true'
+    if: needs.prepare.outputs.changed == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: main
-          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: workflow-tool-pins
-          path: workflow-update
-      - name: Apply validated analyzer pins
-        run: cp workflow-update/workflow-tool-pins.json .github/workflow-tool-pins.json
-      - name: Create analyzer update pull request
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
-        with:
-          token: ${{ github.token }}
-          base: main
-          branch: automation/workflow-tool-pins
-          delete-branch: true
-          add-paths: .github/workflow-tool-pins.json
-          commit-message: 'chore: update GitHub Actions analyzer pins'
-          title: 'chore: update GitHub Actions analyzer pins'
-          body: >-
-            This pull request updates the actionlint and zizmor versions and SHA-256
-            checksums in the validated non-workflow manifest. Both new binaries
-            passed validation against all workflow files before this pull request
-            was opened.
+          path: ${{ runner.temp }}/workflow-update
+      - name: Publish manifest-only handoff branch
+        env:
+          ARTIFACT_DIRECTORY: ${{ runner.temp }}/workflow-update
+          BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+          RUN_SHA: ${{ github.sha }}
+          MANIFEST_SHA256: ${{ needs.prepare.outputs.manifest_sha256 }}
+        run: node scripts/publish-workflow-tool-pins-branch.mjs
