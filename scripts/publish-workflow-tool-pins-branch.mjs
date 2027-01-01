@@ -151,6 +151,21 @@ function localRefExists(repoRoot, ref) {
 
 /**
  * @param {string} repoRoot
+ * @param {string} commitSha
+ */
+function readRegularManifestContents(repoRoot, commitSha) {
+  const entry = runGit(repoRoot, ['ls-tree', commitSha, '--', manifestPath])
+  const [metadata, returnedPath] = entry.split('\t')
+  const [mode, type, blobSha] = metadata?.split(' ') ?? []
+  if (mode !== '100644' || type !== 'blob' || !shaPattern.test(blobSha) || returnedPath !== manifestPath) {
+    throw new Error('Workflow tool pin manifest must be a regular 100644 blob')
+  }
+
+  return runGitForContents(repoRoot, ['show', `${commitSha}:${manifestPath}`])
+}
+
+/**
+ * @param {string} repoRoot
  * @param {string} branch
  * @param {string} expectedRemoteSha
  * @param {string} baseSha
@@ -166,7 +181,7 @@ function validateExistingBranch(repoRoot, branch, expectedRemoteSha, baseSha, ex
   const commitAndParents = runGit(repoRoot, ['rev-list', '--parents', '-n', '1', fetchedSha])
     .split(/\s+/)
   const changedPaths = runGit(repoRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', fetchedSha])
-  const remoteContents = runGitForContents(repoRoot, ['show', `${fetchedSha}:${manifestPath}`])
+  const remoteContents = readRegularManifestContents(repoRoot, fetchedSha)
   if (
     commitAndParents.length !== 2 ||
     commitAndParents[1] !== baseSha ||
@@ -186,7 +201,9 @@ function validateExistingBranch(repoRoot, branch, expectedRemoteSha, baseSha, ex
 function assertRemoteMainMatchesBase(repoRoot, baseSha) {
   const mainSha = readRemoteBranchSha(repoRoot, 'refs/heads/main')
   if (mainSha !== baseSha) {
-    throw new Error(`Main moved since the reviewed source SHA (expected ${baseSha}, found ${mainSha ?? 'missing'})`)
+    throw new Error(
+      `Main moved since the reviewed source SHA (expected ${baseSha}, found ${mainSha ?? 'missing'}); handoff is stale and must not be reviewed`,
+    )
   }
 }
 
@@ -232,13 +249,14 @@ function writeGitHubSummary(summary) {
 }
 
 /**
- * @param {{ status: string, baseSha: string, manifestSha256: string, branch: string, headSha: string, repository?: string, writeSummary: (summary: string) => void }} options
+ * @param {{ repoRoot: string, status: string, baseSha: string, manifestSha256: string, branch: string, headSha: string, repository?: string, writeSummary: (summary: string) => void }} options
  */
-function finishBranchResult({ status, baseSha, manifestSha256, branch, headSha, repository, writeSummary }) {
+function finishBranchResult({ repoRoot, status, baseSha, manifestSha256, branch, headSha, repository, writeSummary }) {
   const compareUrl = repository
     ? `https://github.com/${repository}/compare/${baseSha}...${branch}`
     : undefined
   const result = { status, baseSha, manifestSha256, branch, headSha, compareUrl }
+  assertRemoteMainMatchesBase(repoRoot, baseSha)
   writeSummary(formatSummary(result))
   return result
 }
@@ -278,7 +296,7 @@ function createManifestCommit(repoRoot, branch, baseSha, contents) {
   const headSha = runGit(repoRoot, ['rev-parse', 'HEAD'])
   const parentSha = runGit(repoRoot, ['rev-parse', 'HEAD^'])
   const changedPaths = runGit(repoRoot, ['diff-tree', '--no-commit-id', '--name-only', '-r', headSha])
-  const committedContents = runGitForContents(repoRoot, ['show', `${headSha}:${manifestPath}`])
+  const committedContents = readRegularManifestContents(repoRoot, headSha)
   if (parentSha !== baseSha || changedPaths !== manifestPath || committedContents !== contents) {
     throw new Error('Created handoff commit did not match the validated manifest-only change')
   }
@@ -303,7 +321,11 @@ function publishOrRecognizeBranch(repoRoot, branch, baseSha, contents, headSha) 
   }
 
   assertRemoteMainMatchesBase(repoRoot, baseSha)
-  const pushed = tryGit(repoRoot, ['push', '--porcelain', 'origin', `HEAD:refs/heads/${branch}`])
+  // An empty force-with-lease expectation requires this destination ref to be absent.
+  // It permits creation only; any concurrent ref, even a fast-forwardable one, is rejected.
+  const pushed = tryGit(repoRoot, [
+    'push', '--porcelain', `--force-with-lease=refs/heads/${branch}:`, 'origin', `HEAD:refs/heads/${branch}`,
+  ])
   if (!pushed) {
     const racedSha = readRemoteBranchSha(repoRoot, `refs/heads/${branch}`)
     if (!racedSha) {
@@ -319,13 +341,14 @@ function publishOrRecognizeBranch(repoRoot, branch, baseSha, contents, headSha) 
   if (publishedSha !== headSha) {
     throw new Error('Published analyzer handoff branch did not match the validated commit')
   }
+  validateExistingBranch(repoRoot, branch, publishedSha, baseSha, contents)
 
   return { status: 'published', headSha }
 }
 
 /**
  * Validate an artifact created by the read-only prepare job, then publish one
- * non-forced manifest-only commit under a deterministic automation branch.
+ * manifest-only commit under a deterministic branch with an absent-ref lease.
  * @param {{ repoRoot?: string, artifactDirectory: string, baseSha: string, runSha: string, expectedManifestSha256: string, repository?: string, writeSummary?: (summary: string) => void }} options
  */
 export function publishWorkflowToolPinsBranch({
@@ -348,11 +371,13 @@ export function publishWorkflowToolPinsBranch({
 
   const artifact = validateWorkflowToolPinsArtifact(artifactDirectory, expectedManifestSha256)
   const branch = getWorkflowToolPinsBranchName(baseSha, artifact.sha256)
+  assertRemoteMainMatchesBase(repoRoot, baseSha)
   const remoteHead = readRemoteBranchSha(repoRoot, `refs/heads/${branch}`)
 
   if (remoteHead) {
     const headSha = validateExistingBranch(repoRoot, branch, remoteHead, baseSha, artifact.contents)
     return finishBranchResult({
+      repoRoot,
       status: 'already-published',
       baseSha,
       manifestSha256: artifact.sha256,
@@ -367,6 +392,7 @@ export function publishWorkflowToolPinsBranch({
   const baseContents = runGitForContents(repoRoot, ['show', `${baseSha}:${manifestPath}`])
   if (baseContents === artifact.contents) {
     const result = { status: 'no-change', baseSha, manifestSha256: artifact.sha256 }
+    assertRemoteMainMatchesBase(repoRoot, baseSha)
     writeSummary(formatSummary(result))
     return result
   }
@@ -385,6 +411,7 @@ export function publishWorkflowToolPinsBranch({
   assertRemoteMainMatchesBase(repoRoot, baseSha)
   const published = publishOrRecognizeBranch(repoRoot, branch, baseSha, artifact.contents, headSha)
   return finishBranchResult({
+    repoRoot,
     status: published.status,
     baseSha,
     manifestSha256: artifact.sha256,
