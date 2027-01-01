@@ -323,6 +323,23 @@ describe('publishWorkflowToolPinsBranch', () => {
     })
   })
 
+  it('rejects a newly created handoff commit whose manifest blob is executable', () => {
+    withFixture((fixture) => {
+      const hookDirectory = join(fixture.root, 'hooks')
+      const hookPath = join(hookDirectory, 'pre-commit')
+      mkdirSync(hookDirectory)
+      writeFileSync(hookPath, '#!/bin/sh\ngit update-index --chmod=+x -- .github/workflow-tool-pins.json\n')
+      chmodSync(hookPath, 0o755)
+      runGit(fixture.repoRoot, ['config', 'core.hooksPath', hookDirectory])
+
+      expect(() => publish(fixture)).toThrow(/regular 100644 blob/i)
+      expect(runGit(fixture.repoRoot, ['ls-tree', 'HEAD', '--', '.github/workflow-tool-pins.json']))
+        .toMatch(/^100755 blob /)
+      expect(runGit(fixture.repoRoot, ['ls-remote', '--heads', 'origin']))
+        .not.toContain('workflow-tool-pins-handoff')
+    })
+  })
+
   it('does not fast-forward a branch ref created between lookup and push', () => {
     withFixture((fixture) => {
       const branch = getWorkflowToolPinsBranchName(fixture.baseSha, digest(candidateManifest))
