@@ -61,7 +61,7 @@ jobs:
           {
             printf '## Analyzer branch handoff\n\n'
             printf 'Status: no-change\n'
-            printf 'Validated base SHA: `%s`\n\n' "$BASE_SHA"
+            printf 'Validated base SHA: %s\n\n' "\`$BASE_SHA\`"
             printf 'No analyzer pin changes; no branch was created.\n'
           } >> "$GITHUB_STEP_SUMMARY"
 
